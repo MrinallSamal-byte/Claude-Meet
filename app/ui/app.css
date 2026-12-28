@@ -60,3 +60,4 @@ label.field{display:block;margin-top:14px}label.field>span{display:block;margin-
 #live{position:fixed;left:50%;transform:translateX(-50%);bottom:24px;display:flex;gap:16px;align-items:center;background:var(--ink);color:var(--bg);border-radius:12px;padding:12px 14px 12px 18px;box-shadow:0 10px 34px rgba(0,0,0,.25);max-width:min(640px,calc(100vw - 32px))}
 #live button{background:transparent;color:inherit;border:1px solid currentColor;padding:5px 10px;opacity:.85}
 @media (max-width:560px){main{padding-top:20px}.top{flex-direction:column;gap:2px}.line{grid-template-columns:48px 1fr}}
+h1+p,h1+.soft{margin-top:8px}.lead+p{margin-top:6px}.code+p,.opts+.soft{margin-top:10px}.rows{margin-top:22px}h2+.rows{margin-top:0}
