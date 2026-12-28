@@ -26,6 +26,8 @@ export default function scenario({ kind, step, prompt, task, list, put, n }) {
       if (which === 'wrong-place' && i.id === 'D1') return { id: i.id, sure: true, places: [{ file: 'src/delivery.mjs', line_text: 'export const FEE = 40;', what: 'the headline' }], how: '', question: '', options: [] };
       if (which === 'already' && i.id === 'D2') return { id: i.id, sure: true, places: [], already: { done: true, file: 'src/prices.mjs', line_text: 'export const prices = { sourdough: 279, focaccia: 199, croissant: 90 };' }, how: '', question: '', options: [] };
       if (which === 'says-already' && i.id === 'D2') return { id: i.id, sure: true, places: [], already: { done: true, file: 'src/prices.mjs', line_text: 'export const prices = { sourdough: 249, focaccia: 199, croissant: 90 };' }, how: '', question: '', options: [] };
+      if (which === 'depends' && i.id === 'D3') return { id: i.id, sure: true, places: s.places.map(([file, line_text, what]) => ({ file, line_text, what })), how: s.how, question: '', options: [], after: ['D10'] };
+      if (which === 'depends' && i.id === 'D4') return { id: i.id, sure: true, places: s.places.map(([file, line_text, what]) => ({ file, line_text, what })), how: s.how, question: '', options: [], after: ['D1'] };
       return { id: i.id, sure: true, places: s.places.map(([file, line_text, what]) => ({ file, line_text, what })), how: s.how, question: '', options: [] };
     }) } };
   }
@@ -44,7 +46,8 @@ export default function scenario({ kind, step, prompt, task, list, put, n }) {
       if (which === 'workflow') { fs.mkdirSync('.github/workflows', { recursive: true }); put('.github/workflows/x.yml', () => 'on: push'); return done('Done.'); }
       if (which === 'link') { fs.symlinkSync('/etc', 'src/etc'); return done('Done.'); }
       if (which === 'lies') return done('I changed the headline.');
-      if (which === 'unclear') { put('src/content.json', swap('Welcome to our bakery', 'half done')); return { value: { status: 'unclear', summary: '', question: 'Which headline, the page title or the big text?' } }; }
+      if (which === 'looks' && !/bigger/.test(task.answer_from_owner || '')) return { value: { status: 'unclear', summary: '', affects: '', question: 'How big should the headline be?', options: ['Keep its size', 'Make it bigger'], suggest: 'Keep its size', suggest_why: 'Nobody spoke about the size.' } };
+      if (which === 'unclear' || which === 'depends') { put('src/content.json', swap('Welcome to our bakery', 'half done')); return { value: { status: 'unclear', summary: '', question: 'Which headline, the page title or the big text?' } }; }
       if (which === 'old-version') { put('src/content.json', swap('Welcome to our bakery', 'Fresh bread, baked daily')); return done('Changed the headline to Baked before sunrise.'); }
       if (which === 'extra') { put('src/content.json', swap('Welcome to our bakery', 'Baked before sunrise')); put('src/page.html', swap('<footer>', '<p>Free delivery above 999</p>\n<footer>')); return done('Changed the headline.'); }
       if (which === 'lands-elsewhere') { put('src/page.html', swap('{{headline}}', 'Baked before sunrise')); return done('Changed the headline.'); }

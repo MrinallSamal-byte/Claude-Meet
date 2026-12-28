@@ -180,7 +180,7 @@ export async function locate(m, projectDir, { say = nothing, signal, use, wish =
     const hints = Object.fromEntries(todo.map((i) => [i.id, { pages: guesses[i.id].pages, places: guesses[i.id].list.slice(0, 5).map((c) => ({ file: c.file, line: c.line, code: c.text, why: c.why.join(', '), also_on: c.shows_on.length > 1 ? c.shows_on.slice(0, 8) : undefined, styles: c.styles.length ? c.styles.map((x) => `${x.file}:${x.line} ${x.text}`) : undefined })) }]));
     const files = m.pictures(pics);
     say(`Finding the place for ${todo.length === 1 ? 'one change' : todo.length + ' changes'}`);
-    const answer = await ask(m, use.build, 'locate', { prompt: P.locatePrompt(todo.map((i) => ({ ...i, change: i.whereAnswer ? `${i.change} (The owner says where: ${i.whereAnswer})` : i.change, pictures: files.filter((f) => i.screens.includes(path.parse(f).name)) })), map(site), hints, known), schema: P.LOCATE, cwd: at, folders: files.length ? [pics] : [], look: true, signal, about: { items: todo, guesses } }, wish);
+    const answer = await ask(m, use.build, 'locate', { prompt: P.locatePrompt(todo.map((i) => ({ ...i, change: i.whereAnswer ? `${i.change} (The owner says where: ${i.whereAnswer})` : i.change, pictures: files.filter((f) => i.screens.includes(path.parse(f).name)) })), map(site), hints, known, plan(m).filter((i) => i.status === 'conflict').map((i) => ({ id: i.id, question: i.question, about: i.title }))), schema: P.LOCATE, cwd: at, folders: files.length ? [pics] : [], look: true, signal, about: { items: todo, guesses } }, wish);
     if ((await changed(at)).length) throw new EngineError('failed', 'The project was changed while only looking for places. That copy was thrown away.');
     for (const i of todo) old.items[i.id] = { ...judge(site, i, guesses[i.id], (answer.items || []).find((x) => x && x.id === i.id)), twin: await twin(project, i), change: i.change, whereAnswer: i.whereAnswer };
     m.places = old;
@@ -209,15 +209,17 @@ async function twin(project, item) {
 // The AI's place counts only when the code bears it out and the plain search doesn't point
 // clearly somewhere else.
 export function judge(site, item, guess, said) {
-  const out = { pages: guess.pages, places: [], how: '', question: '', options: [], elsewhere: [] };
+  const out = { pages: guess.pages, places: [], how: '', question: '', options: [], suggest: '', suggestWhy: '', after: [], elsewhere: [] };
   const name = (c) => `${c.file}, line ${c.line}${c.shows_on.length ? ` (${c.shows_on.length > 3 ? c.shows_on.length + ' pages' : c.shows_on.join(', ')})` : ''}`;
   const ask = (q, options = []) => { if (!out.question) { out.question = q; out.options = options.slice(0, 6); } };
   if (said) {
     out.how = oneLine(said.how || '', 400);
+    out.after = [...new Set((Array.isArray(said.after) ? said.after : []).filter((x) => /^D\d+$/.test(x) && x !== item.id))].slice(0, 10);
     out.places = (Array.isArray(said.places) ? said.places : []).slice(0, 20).map((p) => confirm(site, p)).filter(Boolean);
     const a = said.already && said.already.done ? confirm(site, { file: said.already.file, line_text: said.already.line_text, what: 'already there' }) : null;
     if (a && item.values.every((v) => holdsValue([{ text: a.text }, ...a.around.map((text) => ({ text }))], v.value))) { out.already = { file: a.file, line: a.line, text: a.text }; if (!out.places.length) out.places = [a]; return out; }
     if (!said.sure) ask(oneLine(said.question || `Where does this belong: ${item.change}`, 400), (Array.isArray(said.options) ? said.options : []).map((o) => oneLine(o, 160)));
+    if (out.options.includes(oneLine(said.suggest || '', 160))) { out.suggest = oneLine(said.suggest, 160); out.suggestWhy = oneLine(said.suggest_why || '', 240); }
   }
   if (!out.places.length) ask(guess.list.length ? 'The exact place wasn’t found. Is it one of these?' : 'The place for this wasn’t found in the project. Where is it?', guess.list.slice(0, 5).map(name));
   const top = guess.list[0];
@@ -229,7 +231,7 @@ export function judge(site, item, guess, said) {
   }
   // The same words elsewhere are worth showing, even when the place is clear.
   out.elsewhere = guess.list.filter((c) => c.why.some((w) => /^shows/.test(w)) && !out.places.some((p) => p.file === c.file && Math.abs(p.line - c.line) < 6)).slice(0, 5).map((c) => ({ file: c.file, line: c.line, text: c.text, shows_on: c.shows_on }));
-  if (item.whereAnswer && out.places.length) { out.question = ''; out.options = []; }
+  if (item.whereAnswer && out.places.length) { out.question = ''; out.options = []; out.suggest = ''; }
   return out;
 }
 
@@ -244,11 +246,12 @@ export async function build(m, projectDir, { say = nothing, signal, use, wish = 
   let run = m.run;
   if (!plan(m).some((i) => i.status === 'finalized')) throw new EngineError('empty', 'Nothing was finalized, so there’s nothing to build.');
   const places = await locate(m, project.root, { say, signal, use, wish });
-  const items = plan(m).filter((i) => i.status === 'finalized').map((i) => ({ ...i, where: places.items[i.id] }));
+  const items = inOrder(plan(m).filter((i) => i.status === 'finalized').map((i) => ({ ...i, where: places.items[i.id] })));
+  const open = new Set(plan(m).filter((i) => i.status === 'conflict').map((i) => i.id));
   // Go on where a limit or a stop left off, or add newly answered items to the same branch.
   const tip = run ? await git(project.root, ['rev-parse', '--verify', '--quiet', 'refs/heads/' + run.branch], { soft: true }) : null;
   const resume = run && run.root === project.root && tip.code === 0 && (run.state !== 'built' || run.head === tip.out.trim());
-  if (resume) for (const i of items) { const r = run.items[i.id]; if (r && ['question', 'held', 'broke'].includes(r.state) && (!!i.anyway && r.twice || (i.answer || '') !== (r.answer || '') || (i.whereAnswer || '') !== (r.whereAnswer || ''))) delete run.items[i.id]; }
+  if (resume) for (const i of items) { const r = run.items[i.id]; if (r && ['question', 'held', 'broke', 'held-up'].includes(r.state) && (r.state === 'held-up' || !!i.anyway && r.twice || (i.answer || '') !== (r.answer || '') || (i.whereAnswer || '') !== (r.whereAnswer || ''))) delete run.items[i.id]; }
   if (!resume) {
     const date = (m.timeline.startedAt || new Date().toISOString()).slice(0, 10);
     let branch = `meeting/${date}-${slug(m.timeline.title)}`;
@@ -281,7 +284,10 @@ export async function build(m, projectDir, { say = nothing, signal, use, wish = 
       const done = run.items[item.id];
       if (done && done.state !== 'waiting') continue;
       run.items[item.id] = { state: 'waiting' };
-      if (item.where && item.where.question) { run.items[item.id] = { state: 'question', place: true, question: item.where.question, options: item.where.options, answer: item.answer, whereAnswer: item.whereAnswer }; save(); continue; }
+      if (item.where && item.where.question) { run.items[item.id] = { state: 'question', place: true, question: item.where.question, options: item.where.options, suggest: item.where.suggest, suggestWhy: item.where.suggestWhy, answer: item.answer, whereAnswer: item.whereAnswer }; save(); continue; }
+      // What builds on something still open waits with it, untouched.
+      const on = ((item.where && item.where.after) || []).filter((id) => open.has(id) || (run.items[id] && !['done', 'already', 'waiting'].includes(run.items[id].state)));
+      if (on.length) { run.items[item.id] = { state: 'held-up', on, answer: item.answer, whereAnswer: item.whereAnswer }; save(); continue; }
       if (item.where && item.where.already) { const a = item.where.already; run.items[item.id] = { state: 'already', summary: `It’s already in the code: ${a.file}, line ${a.line}.`, answer: item.answer, whereAnswer: item.whereAnswer }; save(); continue; }
       if (item.where && item.where.twin && !item.anyway) { const t = item.where.twin; run.items[item.id] = { state: 'question', twice: true, question: `A change like this is already on your branch ${t.branch}${t.file ? ` (${t.file})` : `: “${t.commit}”`}. Build it here too?`, options: ['Build it here too'], answer: item.answer, whereAnswer: item.whereAnswer }; save(); continue; }
       say(`Change ${n + 1} of ${items.length}: ${item.title}`);
@@ -304,6 +310,16 @@ export async function build(m, projectDir, { say = nothing, signal, use, wish = 
   return run;
 }
 
+const ideas = (said) => { const options = (Array.isArray(said.options) ? said.options : []).map((o) => oneLine(o, 160)).filter(Boolean).slice(0, 5); const s = oneLine(said.suggest || '', 160); return { options, suggest: options.includes(s) ? s : '', suggestWhy: options.includes(s) ? oneLine(said.suggest_why || '', 240) : '' }; };
+
+// Changes that others build on come first.
+function inOrder(items) {
+  const out = [];
+  const add = (i, path) => { if (out.includes(i) || path.includes(i.id)) return; for (const id of (i.where && i.where.after) || []) { const d = items.find((x) => x.id === id); if (d) add(d, [...path, i.id]); } if (!out.includes(i)) out.push(i); };
+  for (const i of items) add(i, []);
+  return out;
+}
+
 async function undo(at) {
   await git(at, ['reset', '--hard']);
   await tidy(at);
@@ -322,7 +338,7 @@ async function one(m, item, project, run, at, pics, engine, { say, signal, wish 
   let said = await go(P.buildPrompt(item, project, pics));
   if (await moved()) { await git(at, ['checkout', '-f', run.branch], { soft: true }); await git(at, ['reset', '--hard', head]); return { state: 'held', why: ['It used Git by itself, so the change was thrown away.'] }; }
   let g = await guard(at);
-  if (said.status === 'unclear') { await undo(at); return { state: 'question', question: oneLine(said.question || said.summary || 'What exactly should change?', 400) }; }
+  if (said.status === 'unclear') { await undo(at); return { state: 'question', question: oneLine(said.question || said.summary || 'What exactly should change?', 400), ...ideas(said) }; }
   if (!g.files.length) return said.status === 'already' ? { state: 'already', summary: oneLine(said.summary, 400) } : { state: 'question', question: 'Nothing in the project was changed for this. ' + oneLine(said.summary || '', 300) };
   if (g.why.length) { await undo(at); return { state: 'held', why: g.why, patch: g.diff.slice(0, 200000) }; }
 

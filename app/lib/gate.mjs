@@ -71,6 +71,7 @@ export function gate(tl, answer, opts = {}) {
       place: { words: t(raw.place && raw.place.words, 300), page: t(raw.place && raw.place.page, 120), part: t(raw.place && raw.place.part, 120), visible: arr(raw.place && raw.place.visible).map((v) => t(v, 200)).filter(Boolean).slice(0, 8), address: t(raw.place && raw.place.address, 300) },
       question: t(raw.question, 400),
       options: arr(raw.options).map((o) => t(o, 200)).filter(Boolean).slice(0, 6),
+      suggest: t(raw.suggest, 200),
       reason: t(raw.reason, 400),
       holds: [],
     };
@@ -193,6 +194,7 @@ export function gate(tl, answer, opts = {}) {
 }
 
 function settle(item) {
+  if (item.suggest && !item.options.includes(item.suggest)) item.suggest = '';
   if (item.status === 'finalized' && item.holds.length) item.status = 'conflict';
   if (item.status === 'conflict' && !item.question) item.question = item.sorted === 'finalized' ? `Should this be built? ${item.change}` : `What should happen with “${item.title}”?`;
 }

@@ -112,3 +112,20 @@ test('a decision from an earlier meeting is picked up or flagged', async () => {
   assert.equal(g.items[4].before.how, 'picks_up'); assert.equal(g.items[1].before.how, 'changes'); assert.equal(g.items[0].before, undefined);
   assert.equal(W.olderDecisions(one).length, 0, 'a later meeting is never an older decision');
 });
+test('a doubt that only shows in the code becomes one question with a suggestion, and the answer is used', async () => {
+  const r = await all('looks');
+  const row = review(r.m).open.find((i) => i.id === 'D1');
+  assert.equal(row.question, 'How big should the headline be?'); assert.equal(row.suggest, 'Keep its size'); assert.match(row.suggestWhy, /Nobody spoke/);
+  assert.match(show(r, 'src/content.json'), /Welcome to our bakery/); assert.equal(state(r.m.run, 'D2'), 'done', 'clear ones go ahead');
+  r.m.answers = { D1: { do: 'build', text: 'Make it bigger' } };
+  await W.build(r.m, r.dir, { use: both }); assert.equal(state(r.m.run, 'D1'), 'done');
+});
+test('what builds on an open question waits with it, untouched', async () => {
+  const r = await all('depends');
+  assert.equal(state(r.m.run, 'D3'), 'held-up'); assert.equal(state(r.m.run, 'D4'), 'held-up', 'also when the doubt comes up while building'); assert.equal(state(r.m.run, 'D2'), 'done');
+  assert.deepEqual(review(r.m).open.find((i) => i.id === 'D3').on, ['Delivery distance']);
+  assert.match(show(r, 'src/style.css'), /#2255cc/);
+  process.env.MEET_TEAMMATE_FAKE_CASE = ''; r.m.answers = { D10: { do: 'build', text: 'Change it to 8 km' }, D1: { do: 'build', text: 'The big text' } };
+  await W.build(r.m, r.dir, { use: both });
+  assert.equal(state(r.m.run, 'D10'), 'done'); assert.equal(state(r.m.run, 'D3'), 'done');
+});
