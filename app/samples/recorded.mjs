@@ -3,8 +3,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const q = (line, quote) => ({ line, quote });
-const topic = (title, status, o) => ({ title, status, change: '', values: [], final_line: '', agreement: [], doubts: [], earlier: [], quotes: [], place: { words: '', page: '', part: '', visible: [], address: '' }, screens: [], question: '', options: [], reason: '', ...o });
+const q = (line, quote, how = 'said_yes') => ({ line, quote, how });
+const topic = (title, status, o) => ({ title, status, change: '', values: [], final_line: '', agreement: [], doubts: [], earlier: [], quotes: [], before: { id: '', how: '' }, place: { words: '', page: '', part: '', visible: [], address: '' }, screens: [], question: '', options: [], reason: '', ...o });
 
 export const topics = [
   topic('Home page headline', 'finalized', { change: 'Change the home page headline to “Baked before sunrise”.', place: { words: 'the headline', page: 'home', part: 'headline', visible: ['Welcome to our bakery'], address: 'localhost' }, values: [{ name: 'headline', value: 'Baked before sunrise', line: 'C4' }], final_line: 'S37', agreement: [q('S38', "Yes, let's use that instead.")], earlier: [{ line: 'S3', quote: "I'd change it to Fresh bread, baked daily.", value: 'Fresh bread, baked daily' }], quotes: [q('S37', "The new boxes say Baked before sunrise. I'd rather have the same line on the site."), q('C4', 'Baked before sunrise')], screens: ['P1'], reason: 'Asha replaced the first idea near the end and Meera agreed.' }),
@@ -49,7 +49,7 @@ export const engine = {
       const price = /price|cost|sourdough|loaf/i.test(job.about.question);
       return price ? { found: true, answer: 'The sourdough loaf is ₹279. Asha first asked for 299, and they settled on 279.', quotes: [{ meeting: p.key, line: 'S8', quote: 'Then 279. I can live with 279.' }, { meeting: p.key, line: 'S9', quote: "279 works, I'll update it." }], replaced: [{ meeting: p.key, line: 'S6', quote: 'Can we make it 299?' }] } : { found: false, answer: '', quotes: [], replaced: [] };
     }
-    if (job.step === 'sort') return { topics: structuredClone(topics) };
+    if (job.step === 'sort') return { topics: structuredClone(topics), jobs: [{ what: 'Check the free delivery numbers with the accountant', who: 'Asha', when: '', line: 'S39', quote: 'I need to check the numbers with my accountant first.' }] };
     if (job.step === 'check') return { checks: topics.map((t, i) => ({ id: 'D' + (i + 1), verdict: 'right', status: t.status, line: '', why: '' })), missed: [] };
     if (job.step === 'locate') return { items: job.about.items.map((i) => { const s = spots[i.title]; return { id: i.id, sure: !!s, places: s ? s.places.map(([file, line_text, what]) => ({ file, line_text, what })) : [], how: s ? s.how : '', question: s ? '' : 'The demo has no prepared place for this one.', options: [] }; }) };
     if (job.step === 'build') {

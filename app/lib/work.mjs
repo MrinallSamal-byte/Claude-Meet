@@ -17,7 +17,7 @@ function writeJson(f, v) {
   fs.writeFileSync(f + '.part', JSON.stringify(v, null, 1), { mode: 0o600 });
   fs.renameSync(f + '.part', f);
 }
-export const settings = () => ({ engine: 'claude', auditor: null, secondLook: true, deciders: [], terms: [], projects: [], models: {}, ...readJson(path.join(home(), 'settings.json'), {}) });
+export const settings = () => ({ engine: 'claude', auditor: null, secondLook: true, terms: [], projects: [], models: {}, ...readJson(path.join(home(), 'settings.json'), {}) });
 export const saveSettings = (s) => writeJson(path.join(home(), 'settings.json'), { ...settings(), ...s });
 
 export class Meeting {
@@ -51,6 +51,8 @@ export class Meeting {
   static list() {
     try { return fs.readdirSync(path.join(home(), 'meetings')).filter((d) => fs.existsSync(path.join(home(), 'meetings', d, 'meeting.json'))).map((d) => new Meeting(d)); } catch { return []; }
   }
+  shots() { return (this.run && this.run.shots) || []; }
+  shotData(name) { try { return 'data:image/png;base64,' + fs.readFileSync(path.join(this.file('shots'), path.basename(name))).toString('base64'); } catch { return ''; } }
   remove() { fs.rmSync(this.dir, { recursive: true, force: true }); }
 
   pictures(into, only) {
@@ -68,15 +70,35 @@ export async function engines(wish = settings()) {
   return { list, use: choose(list, wish) };
 }
 
+// Decisions from earlier meetings of the same people, so that something postponed last week
+// and settled today is recognised, and a clash with an older decision is noticed.
+export function olderDecisions(m) {
+  const tl = m.timeline;
+  const name = plain(tl.title).replace(/\d+/g, '');
+  const out = [];
+  for (const o of Meeting.list()) {
+    if (o.id === m.id || !o.sorted) continue;
+    let t2;
+    try { t2 = o.timeline; } catch { continue; }
+    if (!tl.startedAt || !t2.startedAt || t2.startedAt >= tl.startedAt) continue;
+    const same = t2.people.filter((p) => tl.people.includes(p)).length;
+    if (same < 2 && plain(t2.title).replace(/\d+/g, '') !== name) continue;
+    for (const d of plan(o)) if (d.status !== 'skipped') out.push({ id: `${out.length + 1}`, title: d.title, status: d.status === 'conflict' ? 'open' : d.status, change: d.change, meeting: t2.title, date: t2.startedAt.slice(0, 10) });
+  }
+  return out.sort((a, b) => (a.date < b.date ? -1 : 1)).slice(-120).map((d, i) => ({ ...d, id: 'E' + (i + 1) }));
+}
+
 export async function sort(m, { say = nothing, signal, use, wish = settings() } = {}) {
   const tl = m.timeline;
   if (!tl.lines.some((l) => l.text && l.id)) throw new EngineError('empty', 'This meeting has no words in it.');
   use = use || (await engines(wish)).use;
+  const older = olderDecisions(m);
+  wish = { ...wish, older };
   const dir = temp('sort');
   try {
     const pics = m.pictures(dir);
     say('Reading the meeting from start to end');
-    const first = await ask(use.sort, 'sort', { prompt: P.sortPrompt(tl, pics.length > 0, wish.terms), schema: P.TOPICS, cwd: dir, look: pics.length > 0, signal }, wish);
+    const first = await ask(use.sort, 'sort', { prompt: P.sortPrompt(tl, pics.length > 0, wish.terms, older), schema: P.TOPICS, cwd: dir, look: pics.length > 0, signal }, wish);
     let result = gate(tl, first, wish);
     let second = 'off';
     if (wish.secondLook !== false && result.items.length) {
@@ -177,6 +199,7 @@ export async function build(m, projectDir, { say = nothing, signal, use, wish = 
   run.state = 'running';
   run.stopped = null;
   run.audit = null;
+  run.shots = null;
   m.run = run;
   const at = path.join(home(), 'work', m.id, project.name);
   const pics = temp('screens');
@@ -369,4 +392,13 @@ export async function audit(m, { say = nothing, signal, use, wish = settings() }
   run.audit = out;
   m.run = run;
   return out;
+}
+
+// Pictures are a help for the eye. If they can't be taken, the review is still complete.
+export async function pictures(m, o = {}) {
+  const { shoot } = await import('./shots.mjs');
+  const run = m.run;
+  run.shots = await shoot(m, o).catch((e) => [{ page: '', items: [], error: e.message }]);
+  m.run = run;
+  return run.shots;
 }

@@ -78,7 +78,7 @@ const commands = {
   // Everything in one go: builds what was finalized, leaves every question open.
   async run() {
     const file = rest.find((a) => !a.startsWith('--') && a !== flag('project'));
-    const { Meeting, sort, build, audit, engines } = await import('../lib/work.mjs');
+    const { Meeting, sort, build, audit, pictures, engines } = await import('../lib/work.mjs');
     const { html, summary } = await import('../lib/report.mjs');
     if (!file) throw new Error('Name the meeting file: teammate run "meeting.json" --project folder');
     const m = Meeting.open(file);
@@ -89,6 +89,7 @@ const commands = {
     if (summary(m).open) say('Some topics need you. They are left alone.');
     await build(m, flag('project') || process.cwd(), o);
     await audit(m, o);
+    await pictures(m, o);
     const s = summary(m);
     const out = path.join(process.cwd(), path.basename(file).replace(/\.(meeting\.json|json|txt|md)$/i, '') + ' review.html');
     fs.writeFileSync(out, html(m));

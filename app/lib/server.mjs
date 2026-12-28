@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { available, choose } from './engines.mjs';
 import { inspect } from './project.mjs';
-import { html, review, summary } from './report.mjs';
+import { html, review, summary, teamText } from './report.mjs';
 import * as W from './work.mjs';
 import { clock } from './timeline.mjs';
 import { gather, recall } from './recall.mjs';
@@ -43,7 +43,7 @@ export async function serve({ port = 0, demo = null } = {}) {
   const view = (m) => {
     const tl = m.timeline;
     const s = m.sorted;
-    return { id: m.id, title: tl.title, startedAt: tl.startedAt, people: tl.people, heard: tl.heard, names: m.names, told: tl.told, stage: stage(m), lines: tl.lines.map((l) => ({ ...l, at: (l.approx ? '~' : '') + clock(l.t) })), pictures: Object.keys(tl.pictures), sorted: s && { by: s.by, secondLook: s.secondLook, loose: s.loose, warned: s.warned }, review: s && review(m), summary: s && summary(m), answers: m.answers, run: m.run && { ...m.run, folder: undefined, before: m.run.before && Object.fromEntries(Object.entries(m.run.before).map(([k, v]) => [k, { ok: v.ok, why: v.why, tail: v.ok ? '' : v.tail.slice(-3000) }])), items: undefined } };
+    return { id: m.id, title: tl.title, startedAt: tl.startedAt, people: tl.people, heard: tl.heard, names: m.names, told: tl.told, stage: stage(m), lines: tl.lines.map((l) => ({ ...l, at: (l.approx ? '~' : '') + clock(l.t) })), pictures: Object.keys(tl.pictures), sorted: s && { by: s.by, secondLook: s.secondLook, loose: s.loose, warned: s.warned, jobs: s.jobs || [] }, teamText: s && teamText(m), review: s && review(m), summary: s && summary(m), answers: m.answers, run: m.run && { ...m.run, folder: undefined, before: m.run.before && Object.fromEntries(Object.entries(m.run.before).map(([k, v]) => [k, { ok: v.ok, why: v.why, tail: v.ok ? '' : v.tail.slice(-3000) }])), items: undefined } };
   };
 
   const post = {
@@ -75,11 +75,11 @@ export async function serve({ port = 0, demo = null } = {}) {
       start({ id: id || '' }, 'ask', async (o) => { o.say('Reading your meetings'); const mine = job; mine.answer = { question: q, ...(await recall(q, { ...o, only: id || undefined })) }; });
       return {};
     },
-    build: ({ id, folder }) => { const m = get(id); start(m, 'build', async (o) => { await W.build(m, folder, o); await W.audit(m, o); }); return {}; },
+    build: ({ id, folder }) => { const m = get(id); start(m, 'build', async (o) => { await W.build(m, folder, o); await W.audit(m, o); await W.pictures(m, o); }); return {}; },
     audit: ({ id }) => { const m = get(id); start(m, 'audit', (o) => W.audit(m, o)); return {}; },
     stop: () => { if (job && !job.done) job.abort.abort(); return {}; },
     remove: ({ id }) => { get(id).remove(); return {}; },
-    settings: (s) => { const keep = {}; if (['claude', 'antigravity'].includes(s.engine)) keep.engine = s.engine; if (['claude', 'antigravity', null].includes(s.auditor)) keep.auditor = s.auditor; if (typeof s.secondLook === 'boolean') keep.secondLook = s.secondLook; if (Array.isArray(s.terms)) keep.terms = s.terms.map((d) => String(d).replace(/[\r\n<>]/g, ' ').trim().slice(0, 60)).filter(Boolean).slice(0, 80); if (Array.isArray(s.deciders)) keep.deciders = s.deciders.map((d) => String(d).trim().slice(0, 80)).filter(Boolean).slice(0, 10); W.saveSettings(keep); return {}; },
+    settings: (s) => { const keep = {}; if (['claude', 'antigravity'].includes(s.engine)) keep.engine = s.engine; if (['claude', 'antigravity', null].includes(s.auditor)) keep.auditor = s.auditor; if (typeof s.secondLook === 'boolean') keep.secondLook = s.secondLook; if (Array.isArray(s.terms)) keep.terms = s.terms.map((d) => String(d).replace(/[\r\n<>]/g, ' ').trim().slice(0, 60)).filter(Boolean).slice(0, 80); W.saveSettings(keep); return {}; },
     recheck: async () => { await refresh(); return {}; },
   };
   const get = (id) => { const m = W.Meeting.list().find((x) => x.id === id); if (!m) throw Object.assign(new Error('This meeting isn’t here any more.'), { status: 404 }); return m; };
@@ -103,6 +103,7 @@ export async function serve({ port = 0, demo = null } = {}) {
         if (what === 'asking') { const g = gather(url.searchParams.get('q') || '', id); return send(200, { meetings: g.meetings, sent: g.parts.length, whole: g.whole, size: g.size }); }
         if (what === 'meeting') return send(200, view(get(id)));
         if (what === 'picture') { const p = get(id).timeline.pictures[extra]; return p ? send(200, Buffer.from(p.base64, 'base64'), 'image/' + p.type) : send(404, {}); }
+        if (what === 'shot') { const f = path.join(get(id).file('shots'), path.basename(extra || '')); return /^\d+-(before|after)\.png$/.test(extra || '') && fs.existsSync(f) ? send(200, fs.readFileSync(f), 'image/png') : send(404, {}); }
         if (what === 'report') return send(200, html(get(id)), 'text/html; charset=utf-8');
         return send(404, { error: 'Not found.' });
       }

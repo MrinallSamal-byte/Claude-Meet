@@ -5,7 +5,7 @@ const live = document.getElementById('live');
 
 async function api(path, body) {
   const r = await fetch('/api/' + path, { method: body ? 'POST' : 'GET', headers: { 'x-teammate': key }, body: body && JSON.stringify(body) }).catch(() => { throw new Error('The app isn’t running any more. Start it again on this computer.'); });
-  if (/picture/.test(path)) return r.ok ? r.blob() : null;
+  if (/^(picture|shot)\//.test(path)) return r.ok ? r.blob() : null;
   const v = await r.json();
   if (!r.ok) throw new Error(v.error || 'Something went wrong.');
   return v;
@@ -89,9 +89,6 @@ function setup() {
     el('div', { className: 'rows' }, list),
     el('div', { className: 'acts' }, el('button', { textContent: 'Check again', onclick: go(async () => { await api('recheck', {}); state = await api('state'); engineLine(); setup(); }) })),
     el('h2', {}, 'Who makes the changes'), el('div', { className: 'acts', style: 'margin-top:6px' }, radio('claude'), radio('antigravity')),
-    el('h2', {}, 'People whose word alone decides'),
-    text('p', 'soft', 'Normally a second person has to say yes. Add names here, separated by commas, if one person’s word is enough, such as a client.'),
-    el('label', { className: 'field' }, el('input', { type: 'text', value: s.deciders.join(', '), 'aria-label': 'People whose word alone decides', onchange: go((e) => api('settings', { deciders: e.target.value.split(',') }).then(async () => { state = await api('state'); })) })),
     el('h2', {}, 'Names and terms your team uses'),
     text('p', 'soft', 'Captions mishear names. List the ones that matter, separated by commas, such as products, people and screens.'),
     el('label', { className: 'field' }, el('textarea', { rows: 3, value: (s.terms || []).join(', '), 'aria-label': 'Names and terms your team uses', onchange: go((e) => api('settings', { terms: e.target.value.split(/[,\n]/) }).then(async () => { state = await api('state'); })) })),
@@ -107,12 +104,20 @@ function shot(m, id) {
   api(`picture/${encodeURIComponent(m.id)}/${id}`).then((b) => { if (b) img.src = URL.createObjectURL(b); });
   return img;
 }
+function shotOf(m, name, k) {
+  const img = el('img', { className: 'shot', alt: `The page ${k} the change` });
+  const a = el('a', { target: '_blank', title: 'Open full size' }, img);
+  api(`shot/${encodeURIComponent(m.id)}/${name}`).then((b) => { if (b) a.href = img.src = URL.createObjectURL(b); });
+  return a;
+}
 function why(m, i) {
   const seen = new Set();
   const quotes = [...i.quotes, ...i.agreement].filter((q) => !seen.has(q.line + q.quote) && seen.add(q.line + q.quote)).sort((a, b) => a.t - b.t);
   const d = el('details', { open: opened.has(i.id), ontoggle: (e) => { e.target.open ? opened.add(i.id) : opened.delete(i.id); if (e.target.open && !e.target.dataset.full) { e.target.dataset.full = 1; e.target.append(...i.screens.map((s) => shot(m, s))); } } }, el('summary', { textContent: 'What was said' }), i.reason && text('p', 'soft', i.reason), quotes.map(quote), i.earlier.length > 0 && el('p', { className: 'soft', style: 'margin-top:10px' }, 'Earlier versions, not used: ', i.earlier.map((e, n) => [n ? ', ' : '', el('s', { textContent: e.value || e.quote })])));
   return d;
 }
+// What an earlier meeting said about the same thing.
+const before = (i) => i.before && text('p', 'soft', `${i.before.how === 'picks_up' ? 'Picked up from' : 'Goes against a decision from'} ${i.before.meeting}, ${i.before.date}: ${i.before.change || i.before.title}${i.before.how === 'picks_up' ? ` It was ${i.before.status === 'deferred' ? 'postponed' : 'left open'} then.` : ''}`);
 const holds = (i) => i.holds.map((x) => el('div', { style: 'margin-top:8px' }, text('p', 'look', x.why), x.quote && quote(x)));
 const answer = (m, i, a) => go(async () => { await api('answer', { id: m.id, item: i.id, answer: a }); await draw(); });
 
@@ -140,7 +145,7 @@ function openRow(m, i) {
   field.addEventListener('change', say);
   const head = i.kind === 'broke' ? `This broke ${i.failed.join(' and ')}, so it isn’t on the branch.` : i.kind === 'held' ? 'This was held back. ' + i.why.join(' ') : i.question || i.change;
   return el('div', { className: 'row' }, el('div', { className: 'top' }, el('b', { textContent: i.title }), i.kind === 'waiting' && text('span', 'tag', 'Not built yet')),
-    el('p', { textContent: head }), isWhere && text('p', 'soft', i.change), isWhere && i.whereAnswer && text('p', 'soft', `Your answer: ${i.whereAnswer}. It’s used the next time you press the button below.`), holds(i),
+    el('p', { textContent: head }), before(i), isWhere && text('p', 'soft', i.change), isWhere && i.whereAnswer && text('p', 'soft', `Your answer: ${i.whereAnswer}. It’s used the next time you press the button below.`), holds(i),
     i.kind === 'broke' && i.tail && el('details', {}, el('summary', { textContent: 'What failed' }), el('div', { className: 'code' }, el('code', { textContent: i.tail.slice(-1500), style: 'white-space:pre-wrap' }))),
     i.kind !== 'waiting' && el('div', { className: 'opts' }, i.options.map((o) => el('button', { textContent: o, 'aria-pressed': String(!!a && a.text === o), onclick: answer(m, i, /^(no|nope|none|don.?t|do not|leave|skip)\b/i.test(o) ? { do: 'skip' } : give(o)) })), !i.options.length && !isWhere && i.change && el('button', { textContent: i.kind === 'question' ? 'Build it' : 'Try again', 'aria-pressed': 'false', onclick: answer(m, i, { do: 'build', text: i.change }) }), el('button', { textContent: 'Leave it out', onclick: answer(m, i, { do: 'skip' }) })),
     i.kind !== 'waiting' && el('div', { style: 'margin-top:10px' }, field), why(m, i));
@@ -148,7 +153,7 @@ function openRow(m, i) {
 
 function readyRow(m, i) {
   const box = el('input', { type: 'checkbox', checked: true, 'aria-label': 'Build ' + i.title, onchange: answer(m, i, { do: 'skip' }) });
-  return el('div', { className: 'row pick' }, box, el('div', {}, el('div', { className: 'top' }, el('b', { textContent: i.title }), i.answered && el('button', { className: 'link', textContent: 'Change your answer', onclick: answer(m, i, null) })), el('p', { textContent: i.change }), place(m, i), why(m, i)));
+  return el('div', { className: 'row pick' }, box, el('div', {}, el('div', { className: 'top' }, el('b', { textContent: i.title }), i.answered && el('button', { className: 'link', textContent: 'Change your answer', onclick: answer(m, i, null) })), el('p', { textContent: i.change }), before(i), place(m, i), why(m, i)));
 }
 const leftRow = (m, i) => el('div', { className: 'row' }, el('div', { className: 'top' }, el('b', { textContent: i.title }), i.label === 'You left it out' ? el('button', { className: 'link', textContent: 'Put it back', onclick: answer(m, i, null) }) : text('span', 'tag' + (i.ok ? ' ok' : i.ok === false ? ' look' : ''), i.label + (i.ok ? ', not in the code' : ''))), i.notes.map((n) => text('p', 'look', n)), why(m, i));
 const builtRow = (m, i) => el('div', { className: 'row' }, el('div', { className: 'top' }, el('b', { textContent: i.title }), text('span', 'tag ' + (i.ok ? 'ok' : i.ok === false ? 'look' : ''), i.state === 'already' ? 'Already there' : i.ok ? 'Checked' : i.ok === false ? 'Look at this' : 'Not checked')),
@@ -214,16 +219,18 @@ async function meeting() {
     run && run.state === 'built' && !audit && !busy && el('div', { className: 'acts' }, el('button', { className: 'main', textContent: 'Check the changes', onclick: go(async () => { await api('audit', { id: m.id }); await draw(); }) })),
     ask.length > 0 && el('h2', {}, 'For you to decide'), ask.length > 0 && el('div', { className: 'rows' }, ask.map((i) => openRow(m, i))),
     r && r.built.length > 0 && el('h2', {}, 'Built'), r && r.built.length > 0 && el('div', { className: 'rows' }, r.built.map((i) => builtRow(m, i))),
+    run && run.shots && run.shots.length > 0 && el('h2', {}, 'Before and after'), run && run.shots && run.shots.length > 0 && el('div', { className: 'rows' }, run.shots.map((x) => el('div', { className: 'row' }, el('div', { className: 'top' }, el('b', { textContent: x.page || 'Pictures' }), x.same && text('span', 'tag look', 'Looks the same')), x.error ? text('p', 'soft', x.error) : el('div', { className: 'two' }, ['before', 'after'].map((k) => el('figure', {}, el('figcaption', { textContent: k === 'before' ? 'Before' : 'After' }), shotOf(m, x[k], k))))))),
     audit && (audit.extras.length > 0 || audit.branch.length > 0) && el('h2', {}, 'Also look at'),
     audit && audit.branch.map((b) => text('div', 'note', b)),
     audit && audit.extras.length > 0 && el('div', { className: 'rows' }, audit.extras.map((x) => el('div', { className: 'row' }, el('p', { textContent: x.note }), el('div', { className: 'code' }, el('code', {}, el('span', { className: 'soft', textContent: x.file + '  ' }), x.line))))),
     ready.length + wait.length > 0 && el('h2', {}, run ? 'Not built yet' : 'Will be built'), ready.length + wait.length > 0 && el('div', { className: 'rows' }, [...ready, ...wait].map((i) => readyRow(m, i))),
     r && !busy && ready.length + wait.length + wheres > 0 && chooser(m, ready.length + wait.length + r.open.filter((i) => i.kind === 'where' && i.whereAnswer).length),
     r && r.left.length > 0 && el('h2', {}, 'Left out'), r && r.left.length > 0 && el('div', { className: 'rows' }, r.left.map((i) => leftRow(m, i))),
+    r && m.sorted.jobs.length > 0 && el('h2', {}, 'Other jobs', text('span', '', 'no code needed')), r && m.sorted.jobs.length > 0 && el('div', { className: 'rows' }, m.sorted.jobs.map((j) => el('div', { className: 'row' }, el('div', { className: 'top' }, el('b', { textContent: j.what }), text('span', 'tag', [j.who || 'Person not given', j.when].filter(Boolean).join(', '))), quote(j)))),
     r && m.sorted.loose.length > 0 && el('h2', {}, 'Sounded like a decision, but isn’t on the list'), r && m.sorted.loose.map(quote),
     r && m.sorted.warned.length > 0 && el('h2', {}, 'Ignored on purpose'), r && m.sorted.warned.map((w) => [text('p', 'soft', w.why), quote(w)]),
     audit && r.built.some((i) => i.commit) && el('div', {}, el('h2', {}, 'Your next step'), command('Look at the changes', `git diff ${run.base.slice(0, 10)} ${run.branch}`), command(`Take them into ${run.baseBranch}, when you’re happy`, `git switch ${run.baseBranch} && git merge ${run.branch}`)),
-    r && el('div', { className: 'acts', style: 'margin-top:36px' }, el('button', { textContent: 'Save the review as a file', onclick: go(async () => { const x = await fetch('/api/report/' + encodeURIComponent(m.id), { headers: { 'x-teammate': key } }); save(await x.blob(), m.title.replace(/[^\p{L}\p{N} _-]/gu, '') + ' review.html'); }) }), !busy && !run && el('button', { textContent: 'Sort again', onclick: go(async () => { await api('sort', { id: m.id }); await draw(); }) })),
+    r && el('div', { className: 'acts', style: 'margin-top:36px' }, el('button', { textContent: 'Copy the list for the team', title: 'Copies the decisions as text. The app sends nothing.', onclick: (e) => { const b = e.currentTarget; navigator.clipboard.writeText(m.teamText).then(() => { b.textContent = 'Copied'; }); } }), el('button', { textContent: 'Save the review as a file', onclick: go(async () => { const x = await fetch('/api/report/' + encodeURIComponent(m.id), { headers: { 'x-teammate': key } }); save(await x.blob(), m.title.replace(/[^\p{L}\p{N} _-]/gu, '') + ' review.html'); }) }), !busy && !run && el('button', { textContent: 'Sort again', onclick: go(async () => { await api('sort', { id: m.id }); await draw(); }) })),
     transcript(m),
     people(m),
     el('div', { style: 'margin-top:20px' }, el('button', { className: 'link', textContent: 'Delete this meeting from the app', onclick: async (e) => { const b = e.currentTarget; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Delete it for good? The branch stays in your project.'; return; } await api('remove', { id: m.id }); here = null; draw(); } })),

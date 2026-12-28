@@ -73,8 +73,8 @@ export async function runCheck(dir, cmd, { signal, timeout = 900000 } = {}) {
 export async function openCopy(root, at, branch, from) {
   fs.mkdirSync(path.dirname(at), { recursive: true });
   await git(root, ['worktree', 'prune']);
-  const exists = (await git(root, ['rev-parse', '--verify', '--quiet', 'refs/heads/' + branch], { soft: true })).code === 0;
-  await git(root, exists ? ['worktree', 'add', '--force', at, branch] : ['worktree', 'add', '-b', branch, at, from]);
+  const exists = branch && (await git(root, ['rev-parse', '--verify', '--quiet', 'refs/heads/' + branch], { soft: true })).code === 0;
+  await git(root, !branch ? ['worktree', 'add', '--force', '--detach', at, from] : exists ? ['worktree', 'add', '--force', at, branch] : ['worktree', 'add', '-b', branch, at, from]);
   // Installed packages aren't in Git. Copy them, so a change can't reach the originals.
   for (const rel of packages(root)) {
     const to = path.join(at, rel);

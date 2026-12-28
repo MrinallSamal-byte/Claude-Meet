@@ -14,7 +14,7 @@ export function review(m) {
   const rows = { built: [], open: [], left: [] };
   for (const i of items) {
     const r = run && run.items[i.id];
-    const base = { id: i.id, title: i.title, change: i.change, quotes: i.quotes, agreement: i.agreement, earlier: i.earlier, screens: i.screens, reason: i.reason, status: i.status, answered: !!i.answered, answer: i.answer || '', question: i.question, options: i.options, holds: i.holds, words: i.place && i.place.words, where: (places && places.items[i.id] && places.items[i.id].change === i.change && places.items[i.id]) || null, whereAnswer: i.whereAnswer || '' };
+    const base = { id: i.id, title: i.title, change: i.change, quotes: i.quotes, agreement: i.agreement, earlier: i.earlier, screens: i.screens, reason: i.reason, status: i.status, answered: !!i.answered, answer: i.answer || '', question: i.question, options: i.options, holds: i.holds, before: i.before || null, words: i.place && i.place.words, where: (places && places.items[i.id] && places.items[i.id].change === i.change && places.items[i.id]) || null, whereAnswer: i.whereAnswer || '' };
     if (i.status === 'conflict') rows.open.push({ ...base, kind: 'question' });
     else if (i.status !== 'finalized') { const a = audit && audit.left[i.id]; rows.left.push({ ...base, label: NAMES[i.status], ok: a ? a.ok : null, notes: a ? a.notes : [] }); }
     else if (!r || r.state === 'waiting') rows.open.push({ ...base, kind: base.where && base.where.question ? 'where' : run ? 'waiting' : 'ready', ...(base.where && base.where.question ? { question: base.where.question, options: base.where.options } : {}) });
@@ -22,6 +22,15 @@ export function review(m) {
     else rows.open.push({ ...base, kind: r.place ? 'where' : r.state, ...(r.options ? { options: r.options } : {}), question: r.question || i.question, why: r.why || [], failed: r.failed, tail: r.tail });
   }
   return rows;
+}
+
+// A short text to paste into the team's chat before anything is built.
+export function teamText(m) {
+  const items = plan(m);
+  const pick = (s) => items.filter((i) => i.status === s);
+  const part = (name, list, f) => (list.length ? `\n${name}\n${list.map((i) => '- ' + f(i)).join('\n')}\n` : '');
+  const jobs = (m.sorted && m.sorted.jobs) || [];
+  return `${m.timeline.title}: is this what we agreed?\n${part('Will change', pick('finalized'), (i) => i.change)}${part('Still open', pick('conflict'), (i) => i.question)}${part('Later', pick('deferred'), (i) => i.title)}${part('Not doing', pick('rejected'), (i) => i.title)}${part('Other jobs', jobs, (j) => `${j.what} (${j.who || 'person not given'}${j.when ? ', ' + j.when : ''})`)}\nPlease say so if something is wrong.`;
 }
 
 export function summary(m) {
@@ -48,10 +57,12 @@ export function html(m) {
   const left = v.left.map((i) => `<article><h3>${h(i.title)} <span class="soft">${h(i.label)}</span> ${i.ok === true ? '<span class="ok">Not in the code</span>' : mark(i.ok)}</h3>${notes(i.notes)}<p class="soft">${h(i.reason)}</p>${i.quotes.map(quote).join('')}</article>`).join('');
   const extra = a && (a.extras.length || a.branch.length) ? `<h2>Also look at</h2>${[...a.branch.map((b) => `<p class="look">${h(b)}</p>`), ...a.extras.map((x) => `<article><p>${h(x.note)}</p><p class="code"><code>${h(x.file)}</code> <code>${h(x.line)}</code></p></article>`)].join('')}` : '';
   const checks = run.before ? Object.entries(run.before).map(([k, b]) => `${h(k)} ${b.ok ? 'passed' : 'already failed'} before the changes`).join(', ') : '';
+  const jobs = (m.sorted && m.sorted.jobs) || [];
+  const shots = m.shots().length ? `<h2>Before and after</h2>${m.shots().map((x) => `<article><h3>${h(x.page)}${x.same ? ' <span class="look">looks the same</span>' : ''}</h3>${x.error ? `<p class="soft">${h(x.error)}</p>` : `<div class="two"><figure><figcaption>Before</figcaption><img alt="Before" src="${m.shotData(x.before)}"></figure><figure><figcaption>After</figcaption><img alt="After" src="${m.shotData(x.after)}"></figure></div>`}</article>`).join('')}` : '';
   const s = summary(m);
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${h(tl.title)}: review</title><style>:root{color-scheme:light dark;--ink:#1b1b19;--soft:#5b594f;--line:#e2dfd3;--bg:#fbfaf7;--ok:#1d6b45;--look:#8f4f00}@media(prefers-color-scheme:dark){:root{--ink:#f1efe8;--soft:#a9a69b;--line:#33322e;--bg:#171715;--ok:#5cc792;--look:#eab566}}body{font:15px/1.55 system-ui,sans-serif;color:var(--ink);background:var(--bg);max-width:760px;margin:0 auto;padding:48px 24px 80px}h1{font-size:27px;line-height:1.2;letter-spacing:-.015em;margin:0}h2{font-size:19px;margin:44px 0 4px}h3{font-size:16px;margin:0 0 4px}article{border-top:1px solid var(--line);padding:18px 0}p{margin:4px 0}.soft,time{color:var(--soft)}h3 span{font-weight:400;font-size:14px;margin-left:6px}.ok{color:var(--ok)}.look{color:var(--look)}blockquote{margin:8px 0;padding-left:12px;border-left:2px solid var(--line)}img{max-width:100%;border:1px solid var(--line);border-radius:8px;margin-top:8px}code{font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}.code{border:1px solid var(--line);border-radius:8px;padding:8px 10px}ul{margin:4px 0;padding-left:18px}</style>
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${h(tl.title)}: review</title><style>:root{color-scheme:light dark;--ink:#1b1b19;--soft:#5b594f;--line:#e2dfd3;--bg:#fbfaf7;--ok:#1d6b45;--look:#8f4f00}@media(prefers-color-scheme:dark){:root{--ink:#f1efe8;--soft:#a9a69b;--line:#33322e;--bg:#171715;--ok:#5cc792;--look:#eab566}}body{font:15px/1.55 system-ui,sans-serif;color:var(--ink);background:var(--bg);max-width:760px;margin:0 auto;padding:48px 24px 80px}h1{font-size:27px;line-height:1.2;letter-spacing:-.015em;margin:0}h2{font-size:19px;margin:44px 0 4px}h3{font-size:16px;margin:0 0 4px}article{border-top:1px solid var(--line);padding:18px 0}p{margin:4px 0}.soft,time{color:var(--soft)}h3 span{font-weight:400;font-size:14px;margin-left:6px}.ok{color:var(--ok)}.look{color:var(--look)}blockquote{margin:8px 0;padding-left:12px;border-left:2px solid var(--line)}img{max-width:100%;border:1px solid var(--line);border-radius:8px;margin-top:8px}code{font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}.code{border:1px solid var(--line);border-radius:8px;padding:8px 10px}ul{margin:4px 0;padding-left:18px}.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}figure{margin:8px 0 0}figcaption{color:var(--soft);font-size:13px}</style>
 <h1>${h(tl.title)}</h1><p class="soft">${h((tl.startedAt || '').slice(0, 10))}${tl.people.length ? '. ' + h(tl.people.join(', ')) : ''}</p>
 <p>${s.built} built, ${s.open} for you to decide, ${s.left} left out.${run.branch ? ` Branch <code>${h(run.branch)}</code> in ${h(run.project)}.` : ''}${s.look ? ` <span class="look">${s.look} to look at.</span>` : a && a.clean ? ' <span class="ok">Every change matches a decision.</span>' : ''}</p>${checks ? `<p class="soft">${checks}.</p>` : ''}${a && a.reviewError ? `<p class="look">The reviewer didn’t finish: ${h(a.reviewError.message)}</p>` : ''}
-${open ? `<h2>For you to decide</h2>${open}` : ''}${built ? `<h2>Built</h2>${built}` : ''}${extra}${left ? `<h2>Left out</h2>${left}` : ''}</html>`;
+${open ? `<h2>For you to decide</h2>${open}` : ''}${built ? `<h2>Built</h2>${built}` : ''}${extra}${shots}${left ? `<h2>Left out</h2>${left}` : ''}${jobs.length ? `<h2>Other jobs</h2>${jobs.map((j) => `<article><h3>${h(j.what)} <span class="soft">${h(j.who || 'Person not given')}${j.when ? ', ' + h(j.when) : ''}</span></h3>${quote(j)}</article>`).join('')}` : ''}</html>`;
 }
 export { clock };
