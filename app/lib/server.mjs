@@ -6,30 +6,40 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { available, choose } from './engines.mjs';
-import { inspect } from './project.mjs';
+import { gitReady, inspect } from './project.mjs';
+import { watch } from './proc.mjs';
+import { spawn } from 'node:child_process';
 import { html, review, summary, teamText } from './report.mjs';
 import * as W from './work.mjs';
 import { clock, story } from './timeline.mjs';
 import { gather, recall } from './recall.mjs';
 import { Hub } from './hub.mjs';
 import { joins, putJoin, removeJoin } from './joins.mjs';
-import { mark, merge, publishes, request, undoMerge } from './merge.mjs';
+import { head, latest, mark, merge, publishes, request, undoMerge } from './merge.mjs';
 import { make, markdown, svg, unmake } from './made.mjs';
 
 const UI = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'ui');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png' };
 
+// Files that were opened once don't show up as new again.
+const openedFile = () => path.join(W.home(), 'opened.json');
+const openedOnes = () => { try { return JSON.parse(fs.readFileSync(openedFile(), 'utf8')); } catch { return {}; } };
+function noteOpened(file, id) { const all = openedOnes(); all[file] = { at: fs.statSync(file).mtimeMs, id }; fs.mkdirSync(W.home(), { recursive: true, mode: 0o700 }); fs.writeFileSync(openedFile(), JSON.stringify(Object.fromEntries(Object.entries(all).slice(-500))), { mode: 0o600 }); }
+
 function downloads() {
   const dir = process.env.MEET_TEAMMATE_DOWNLOADS || path.join(os.homedir(), 'Downloads');
   try {
-    return fs.readdirSync(dir).filter((f) => /\.meeting( ?\(\d+\))?\.json$|\.meeting\.json$/i.test(f)).map((f) => { const file = path.join(dir, f); return { file, name: f.replace(/\.meeting.*$/i, ''), at: fs.statSync(file).mtimeMs }; }).sort((a, b) => b.at - a.at).slice(0, 30);
+    const had = openedOnes();
+    return fs.readdirSync(dir).filter((f) => /\.meeting( ?\(\d+\))?\.json$|\.meeting\.json$/i.test(f)).map((f) => { const file = path.join(dir, f); return { file, name: f.replace(/\.meeting.*$/i, ''), at: fs.statSync(file).mtimeMs }; }).filter((d) => !(had[d.file] && had[d.file].at === d.at)).sort((a, b) => b.at - a.at).slice(0, 30);
   } catch { return []; }
 }
 
 export async function serve({ port = 0, demo = null, hub: set = {} } = {}) {
   const token = crypto.randomBytes(24).toString('hex');
   let engines = [];
-  const refresh = async () => (engines = demo ? [{ id: demo.id, name: demo.name, installed: true, signedIn: true, detail: '', risk: null }] : await available());
+  let git = true;
+  const refresh = async () => { git = demo ? true : await gitReady(); await ready(); };
+  const ready = async () => (engines = demo ? [{ id: demo.id, name: demo.name, installed: true, signedIn: true, detail: '', risk: null }] : await available());
   await refresh();
   let job = null; // { meeting, step, say, error, abort }
   const uses = () => (demo ? { sort: demo.id, check: demo.id, build: demo.id, audit: demo.id } : choose(engines, W.settings()));
@@ -54,15 +64,28 @@ export async function serve({ port = 0, demo = null, hub: set = {} } = {}) {
       return error;
     })),
   };
+  let example = null;
   const hub = demo ? null : new Hub({ jobs, uses, ...set });
   const tally = (m) => m.used.reduce((n, u) => ({ in: n.in + u.in, cached: n.cached + u.cached, out: n.out + u.out, unknown: n.unknown + (u.known ? 0 : 1), steps: n.steps + 1 }), { in: 0, cached: 0, out: 0, unknown: 0, steps: 0 });
   // A rough count for the first step, so that nobody is surprised by a long meeting.
   const guess = (m) => { const t = story(m.timeline, { brief: true }); const far = (t.match(/[^\u0000-\u02ff]/g) || []).length; return Math.round(((t.length - far) / 4 + far / 1.5) / 100 + 25) * 100; };
-  const stage = (m) => { const s = m.sorted; const run = m.run; return !s ? 'new' : !run ? 'sorted' : run.state === 'built' && run.audit ? 'done' : run.state; };
+  const stage = (m) => { const s = m.sorted; const run = m.run; return !s ? 'new' : !run ? 'sorted' : run.state === 'built' && run.audit ? 'done' : run.state === 'running' && !(job && !job.done && job.meeting === m.id) ? 'paused' : run.state; };
+  // The list is asked for often, so each meeting's line is worked out again only when one of
+  // its files has changed.
+  const lines = new Map();
+  const line = (m) => {
+    const sig = ['meeting.json', 'names.json', 'sorted.json', 'answers.json', 'places.json', 'run.json'].map((f) => { try { return fs.statSync(m.file(f)).mtimeMs; } catch { return 0; } }).join() + (job && !job.done && job.meeting === m.id);
+    const had = lines.get(m.id);
+    if (had && had.sig === sig) return had.value;
+    let value = null;
+    try { const tl = m.timeline; value = { id: m.id, title: tl.title, startedAt: tl.startedAt, stage: stage(m), summary: m.sorted ? summary(m) : null }; } catch {}
+    lines.set(m.id, { sig, value });
+    return value;
+  };
   const view = (m) => {
     const tl = m.timeline;
     const s = m.sorted;
-    return { id: m.id, title: tl.title, startedAt: tl.startedAt, people: tl.people, heard: tl.heard, names: m.names, told: tl.told, stage: stage(m), lines: tl.lines.map((l) => ({ ...l, at: (l.approx ? '~' : '') + clock(l.t) })), pictures: Object.keys(tl.pictures), sorted: s && { by: s.by, secondLook: s.secondLook, loose: s.loose, warned: s.warned, jobs: s.jobs || [], summary: s.summary || '' }, used: tally(m), estimate: s ? null : guess(m), made: m.made.map((d) => ({ ...d, svg: d.kind === 'diagram' ? svg(d) : undefined, markdown: markdown(d) })), teamText: s && teamText(m), review: s && review(m), summary: s && summary(m), answers: m.answers, unsaid: m.timeline.unsaid || [], publishes: m.run && m.run.state === 'built' ? (publishes(m.run.root, m.run.baseBranch) || {}).why || '' : '', run: m.run && { ...m.run, folder: undefined, before: m.run.before && Object.fromEntries(Object.entries(m.run.before).map(([k, v]) => [k, { ok: v.ok, why: v.why, tail: v.ok ? '' : v.tail.slice(-3000) }])), items: undefined } };
+    return { id: m.id, title: tl.title, startedAt: tl.startedAt, people: tl.people, heard: tl.heard, names: m.names, told: tl.told, stage: stage(m), lines: tl.lines.map((l) => ({ ...l, at: (l.approx ? '~' : '') + clock(l.t) })), pictures: Object.keys(tl.pictures), sorted: s && { by: s.by, secondLook: s.secondLook, loose: s.loose, warned: s.warned, jobs: s.jobs || [], summary: s.summary || '', alone: !!s.alone }, used: tally(m), estimate: s ? null : guess(m), made: m.made.map((d) => ({ ...d, svg: d.kind === 'diagram' ? svg(d) : undefined, markdown: markdown(d) })), teamText: s && teamText(m), review: s && review(m), summary: s && summary(m), answers: m.answers, unsaid: m.timeline.unsaid || [], publishes: m.run && m.run.state === 'built' ? (publishes(m.run.root, m.run.baseBranch) || {}).why || '' : '', moved: !!(m.run && m.run.state === 'built' && fs.existsSync(m.run.root) && head(m.run) !== m.run.head), run: m.run && { ...m.run, state: stage(m) === 'paused' ? 'paused' : m.run.state, folder: undefined, before: m.run.before && Object.fromEntries(Object.entries(m.run.before).map(([k, v]) => [k, { ok: v.ok, why: v.why, tail: v.ok ? '' : v.tail.slice(-3000) }])), items: undefined } };
   };
 
   const need = () => { if (!hub) throw new Error('The demo doesn’t join calls.'); return hub; };
@@ -77,7 +100,15 @@ export async function serve({ port = 0, demo = null, hub: set = {} } = {}) {
     merge: ({ id, publishOk }) => { const m = get(id); start(m, 'merge', (o) => merge(m, { ...o, publishOk: publishOk === true })); return {}; },
     unmerge: ({ id, publishOk }) => { const m = get(id); start(m, 'merge', (o) => undoMerge(m, { ...o, publishOk: publishOk === true })); return {}; },
     request: ({ id }) => { const m = get(id); start(m, 'merge', async (o) => { const mine = job; mine.request = await request(m, o); }); return {}; },
-    open: ({ file }) => { if (typeof file !== 'string' || !/\.(json|txt|md)$/i.test(file)) throw new Error('Choose a meeting file.'); return { id: W.Meeting.open(file).id }; },
+    open: ({ file }) => { if (typeof file !== 'string' || !/\.(json|txt|md)$/i.test(file)) throw new Error('Choose a meeting file.'); const m = W.Meeting.open(file); noteOpened(file, m.id); return { id: m.id }; },
+    // A finished sample in an app of its own, with prepared answers, so nothing is sent anywhere.
+    example: async () => {
+      if (example && example.child.exitCode === null && example.child.signalCode === null) return { url: example.url };
+      const child = watch(spawn(process.execPath, [path.join(UI, '..', 'bin', 'teammate.mjs'), 'demo', '--no-browser'], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }));
+      const url = await new Promise((ok, no) => { let t = ''; child.stdout.on('data', (d) => { const m = /http:\/\/127\.0\.0\.1:\d+\/#\w+/.exec((t += d)); if (m) ok(m[0]); }); child.on('exit', () => no(new Error('The sample couldn’t start.'))); setTimeout(() => no(new Error('The sample couldn’t start.')), 20000).unref(); });
+      example = { child, url };
+      return { url };
+    },
     upload: ({ name, text }) => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'teammate-in-'));
       const f = path.join(dir, path.basename(String(name)).replace(/[^\w .()-]/g, '_').slice(-80) || 'meeting.json');
@@ -89,7 +120,7 @@ export async function serve({ port = 0, demo = null, hub: set = {} } = {}) {
       const m = get(id);
       const all = m.answers;
       if (!answer) delete all[item];
-      else if (['build', 'skip'].includes(answer.do)) { const was = all[item] || {}; all[String(item).slice(0, 8)] = { do: answer.do, text: String(answer.text ?? was.text ?? '').slice(0, 1500), where: String(answer.where ?? was.where ?? '').slice(0, 600), ...(answer.anyway || was.anyway ? { anyway: true } : {}) }; }
+      else if (['build', 'skip'].includes(answer.do)) { const was = all[item] || {}; all[String(item).slice(0, 8)] = { do: answer.do, text: String(answer.text ?? was.text ?? '').slice(0, 1500), where: String(answer.where ?? was.where ?? '').slice(0, 600), ...(answer.anyway || was.anyway ? { anyway: true } : {}), ...(answer.again || was.again ? { again: Number(answer.again || was.again) } : {}) }; }
       m.answers = all;
       if (answer && answer.where) { const it = m.sorted && m.sorted.items.find((x) => x.id === item); const root = (m.places && m.places.root) || (m.run && m.run.root); const words = it && it.place && (it.place.words || it.place.page); if (root && words) W.remember({ place: { project: root, words, where: String(answer.where).slice(0, 300) } }); }
       return view(m);
@@ -115,9 +146,16 @@ export async function serve({ port = 0, demo = null, hub: set = {} } = {}) {
       return {};
     },
     build: ({ id, folder }) => { const m = get(id); start(m, 'build', async (o) => { await W.build(m, folder, o); await W.audit(m, o); await W.pictures(m, o); }); return {}; },
+    adopt: ({ id }) => { const m = get(id); start(m, 'audit', async (o) => { await W.adopt(m, o); await W.pictures(m, o); }); return {}; },
+    rebuild: ({ id }) => { const m = get(id); start(m, 'build', async (o) => { await W.build(m, m.run.root, { ...o, fresh: await latest(m, o) }); await W.audit(m, o); await W.pictures(m, o); }); return {}; },
     audit: ({ id }) => { const m = get(id); start(m, 'audit', (o) => W.audit(m, o)); return {}; },
     stop: () => { if (job && !job.done) job.abort.abort(); return {}; },
-    remove: ({ id }) => { free(id); get(id).remove(); return {}; },
+    remove: ({ id }) => {
+      free(id); get(id).remove();
+      // The file it came from, in Downloads, holds the same words, so it goes too.
+      for (const [f, o] of Object.entries(openedOnes())) if (o.id === id && path.dirname(f) === (process.env.MEET_TEAMMATE_DOWNLOADS || path.join(os.homedir(), 'Downloads'))) { try { if (fs.statSync(f).mtimeMs === o.at) fs.rmSync(f); } catch {} }
+      return {};
+    },
     settings: (s) => { const keep = {}; if (['claude', 'antigravity'].includes(s.engine)) keep.engine = s.engine; if (['claude', 'antigravity', null].includes(s.auditor)) keep.auditor = s.auditor; if (typeof s.secondLook === 'boolean') keep.secondLook = s.secondLook; if (Array.isArray(s.terms)) keep.terms = s.terms.map((d) => String(d).replace(/[\r\n<>]/g, ' ').trim().slice(0, 60)).filter(Boolean).slice(0, 80); if (typeof s.helper === 'boolean') keep.helper = s.helper; if (typeof s.owner === 'string') keep.owner = s.owner.replace(/[\r\n<>]/g, ' ').trim().slice(0, 60); if (typeof s.seatProfile === 'string') keep.seatProfile = s.seatProfile.slice(0, 80); if (typeof s.voice === 'string') keep.voice = s.voice.slice(0, 80); if (s.publishes && typeof s.publishes === 'object') keep.publishes = Object.fromEntries(Object.entries(s.publishes).filter(([, v]) => typeof v === 'boolean').slice(0, 50)); W.saveSettings(keep); return {}; },
     recheck: async () => { await refresh(); return {}; },
   };
@@ -150,7 +188,7 @@ export async function serve({ port = 0, demo = null, hub: set = {} } = {}) {
       if (given.length !== token.length || !crypto.timingSafeEqual(given, Buffer.from(token))) return send(401, { error: 'Open the page from the app again.' });
       const [, , what, id, extra] = url.pathname.split('/').map(decodeURIComponent);
       if (req.method === 'GET') {
-        if (what === 'state') return send(200, { demo: !!demo, extension: path.join(UI, '..', '..', 'extension'), engines, use: uses(), settings: W.settings(), hub: hub && hub.view(), remembered: W.remembered(), limits: W.limits(), job: job && { ...job, abort: undefined }, downloads: downloads(), meetings: W.Meeting.list().map((m) => { try { const tl = m.timeline; return { id: m.id, title: tl.title, startedAt: tl.startedAt, stage: stage(m), summary: m.sorted ? summary(m) : null }; } catch { return null; } }).filter(Boolean).sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1)) });
+        if (what === 'state') return send(200, { demo: !!demo, extension: path.join(UI, '..', '..', 'extension'), engines, use: uses(), settings: W.settings(), hub: hub && hub.view(), remembered: W.remembered(), limits: W.limits(), job: job && { ...job, abort: undefined }, downloads: downloads(), git, meetings: W.Meeting.list().map(line).filter(Boolean).sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1)) });
         if (what === 'asking') { const g = gather(url.searchParams.get('q') || '', id); return send(200, { meetings: g.meetings, sent: g.parts.length, whole: g.whole, size: g.size }); }
         if (what === 'meeting') return send(200, view(get(id)));
         if (what === 'picture') { const p = get(id).timeline.pictures[extra]; return p ? send(200, Buffer.from(p.base64, 'base64'), 'image/' + p.type) : send(404, {}); }

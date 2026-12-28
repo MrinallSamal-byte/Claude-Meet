@@ -9,7 +9,7 @@ import { cleanEnv, target } from './proc.mjs';
 
 const START = {
   claude: (system) => ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--model', 'haiku', '--tools', '', '--restricted', '--strict-mcp-config', '--no-session-persistence', '--disable-slash-commands', '--permission-mode', 'dontAsk', '--permission-prompts', 'none', '--system-prompt', system],
-  antigravity: () => ['--input-format', 'stream-json', '--output-format', 'stream-json', '--mode', 'plan', '--sandbox', '--print-timeout', '10800s'],
+  antigravity: () => ['--input-format', 'stream-json', '--output-format', 'stream-json', '--mode', 'default', '--sandbox', '--print-timeout', '10800s'],
 };
 const LINE = {
   claude: (text) => ({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } }),

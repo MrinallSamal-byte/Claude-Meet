@@ -104,7 +104,8 @@ const antigravity = {
     return open.length ? `Antigravity is allowed to run ${open.join(', ')} without asking.` : null;
   },
   args(job, schemaFile) {
-    return ['--input-format', 'stream-json', '--output-format', 'stream-json', '--json-schema', schemaFile, '--mode', 'accept-edits', '--sandbox', '--print-timeout', Math.ceil((job.timeout || 600000) / 1000) + 's', ...(job.model ? ['--model', job.model] : []), ...(job.folders || []).flatMap((f) => ['--add-dir', f])];
+    return ['--input-format', 'stream-json', '--output-format', 'stream-json', '--json-schema', schemaFile, '--mode', job.edit ? 'accept-edits' : 'default', // in the default mode an edit would have to be approved, and here nobody can
+      '--sandbox', '--print-timeout', Math.ceil((job.timeout || 600000) / 1000) + 's', ...(job.model ? ['--model', job.model] : []), ...(job.folders || []).flatMap((f) => ['--add-dir', f])];
   },
   async ask(job) {
     const risk = this.unsafe();

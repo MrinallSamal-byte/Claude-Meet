@@ -21,7 +21,7 @@ async function own(dir, args, { soft, signal } = {}) {
 const one = (r) => r.out.trim();
 
 // Where the branch stands, straight from Git's own files or its packed list.
-function head(run) {
+export function head(run) {
   const r = spawnSync(find('git') || 'git', ['rev-parse', '--verify', '--quiet', 'refs/heads/' + run.branch], { cwd: run.root, encoding: 'utf8', timeout: 15000, env: cleanEnv({}) });
   return r.error || r.status !== 0 ? run.head : r.stdout.trim();
 }

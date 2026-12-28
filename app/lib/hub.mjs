@@ -95,7 +95,7 @@ export class Hub {
     if (a) { a.met = true; a.lost = null; for (const [k, s] of this.seats) if (s.code === code) { if (s.wake) s.wake(); this.seats.delete(k); if (s.brain) (this.kept = s.brain); } }
     this.seats.set(id, { id, code, orders: [], join: a, brain: null });
     const who = settings().owner || 'the person who invited me';
-    return { seat: id, plan: { join: !!a, name: a ? a.name : '', notice: `Hi, I’m an AI teammate, here for ${who}. I save the captions, this chat and the shared screen on ${settings().owner ? who + '’s' : 'their'} computer, and an AI follows along and sorts them afterwards. When I raise my hand, say my name and “go ahead”. I’m quiet otherwise. Type “pause notes” here to stop the notes.` } };
+    return { seat: id, plan: { join: !!a, name: a ? a.name : '', notice: `Hi, I’m an AI teammate, here for ${who}. I save the captions, this chat and the shared screen on ${settings().owner ? who + '’s' : 'their'} computer. The words also go to an AI service that follows along and sorts them. When I raise my hand, say my name and “go ahead”. I’m quiet otherwise. Type “pause notes” here to stop the notes.` } };
   }
   async orders({ seat }) {
     const s = this.seats.get(seat);
@@ -178,7 +178,7 @@ export class Hub {
     if (!this.uses().sort) return this.tell(`${name} is over and saved. No AI program is ready, so open the app to go on.`);
     const err = await this.jobs.run(m, 'after', async (o) => {
       await sort(m, o);
-      if (!j.project || !j.build || !review(m).open.some((i) => i.kind === 'ready')) return;
+      if (!j.project || !j.build || !j.team || !review(m).open.some((i) => i.kind === 'ready')) return;
       await build(m, j.project, o); await audit(m, o); await pictures(m, o);
     });
     const v = m.sorted ? review(m) : null;

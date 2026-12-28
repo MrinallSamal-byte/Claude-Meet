@@ -53,7 +53,7 @@ app.whenReady().then(async () => {
     await until(/I’ve checked these changes/, 40000); await wait(500);
     ok('still one main button', (await js(`document.querySelectorAll('button.main').length`)) === 1);
     let t = await text();
-    ok('every change is marked checked', (t.match(/\nChecked/g) || []).length === 5, t);
+    ok('every change is marked checked', (t.match(/\nAI checked/g) || []).length === 5, t);
     await open('Before and after'); await wait(900); await shot('5-done');
     if (process.env.MEET_TEAMMATE_CHROME) ok('pictures before and after', (await js(`[...document.querySelectorAll('figure img')].filter(i=>i.naturalWidth>300).length`)) === 2, await text());
     await press('Undo'); ok('one change is taken out', await until(/4 changes built and checked/, 40000), await text()); await until(/I’ve checked/, 40000);

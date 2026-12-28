@@ -80,7 +80,7 @@ test('the whole call: joins once, is let in, listens, answers when asked, leaves
   assert.match(await chat('leave'), /Leaving bakery/); assert.equal((await hub.orders({ seat })).orders.pop().do, 'leave');
 });
 test('after the call: sorted, built and told in one short line without details', async () => {
-  const p = (await import('./help.mjs')).project(); J.change(J.joins()[0].id, (j) => { j.project = p.dir; }); [...hub.seats.values()].at(-1).join.project = p.dir;
+  const p = (await import('./help.mjs')).project(); J.change(J.joins()[0].id, (j) => { j.project = p.dir; j.team = true; j.build = true; }); Object.assign([...hub.seats.values()].at(-1).join, { project: p.dir, team: true, build: true });
   const m0 = setUp(''); const raw = JSON.parse(fs.readFileSync(m0.file('meeting.json'), 'utf8')); raw.id = 'from-the-seat'; raw.code = 'abc-defg-hij';
   const n = tg.sent.length; const r = await hub.meeting(raw); assert.equal(r.id, 'from-the-seat'); assert.ok(await wait(() => tg.sent.slice(n).some((x) => /ready to review/.test(x.text)), 60000));
   const t = tg.sent.at(-1).text; assert.match(t, /4 changes ready on a separate branch, 2 questions waiting for you/); assert.doesNotMatch(t, /sunrise|279|Asha/);

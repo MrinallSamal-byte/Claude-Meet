@@ -39,7 +39,17 @@ const go = (fn) => async (e) => { const b = e && e.currentTarget; if (b && 'disa
 const button = (label, fn, props = {}) => el('button', { textContent: label, ...props, onclick: go(fn) });
 const link = (label, fn) => button(label, fn, { className: 'link' });
 const show = (v, id) => async () => { view = v; if (id !== undefined) here = id; editing = null; scrollTo(0, 0); await draw(); main.focus({ preventScroll: true }); };
-const page = (...kids) => main.replaceChildren(...kids.flat(4).filter(Boolean));
+// Drawing again keeps the keyboard where it was.
+const nameOf = (n) => n.getAttribute('aria-label') || n.textContent || n.placeholder;
+function page(...kids) {
+  const a = main.contains(document.activeElement) && document.activeElement !== main ? document.activeElement : null;
+  const was = a && [a.tagName, nameOf(a), (a.closest('.row') || main).querySelector('b')?.textContent];
+  main.replaceChildren(...kids.flat(4).filter(Boolean));
+  if (!was) return;
+  const same = [...main.querySelectorAll(was[0])].filter((n) => nameOf(n) === was[1]);
+  const n = same.find((x) => (x.closest('.row') || main).querySelector('b')?.textContent === was[2]) || [...main.querySelectorAll('.row')].find((x) => x.querySelector('b')?.textContent === was[2])?.querySelector('button,input,summary') || main;
+  n.focus({ preventScroll: true });
+}
 const input = (label, props) => el('label', { className: 'field' }, el('span', { textContent: label }), el(props.rows ? 'textarea' : 'input', { type: props.rows ? undefined : 'text', ...props }));
 // One line that opens when it's needed. What's inside is made only then.
 function more(id, title, fill) {
@@ -50,7 +60,7 @@ function more(id, title, fill) {
   return d;
 }
 const engine = (id) => (state.engines.find((e) => e.id === id) || {}).name || 'your AI program';
-const isReady = () => state.demo || state.engines.some((e) => e.installed && e.signedIn !== false && !e.risk);
+const isReady = () => state.demo || (state.git !== false && state.engines.some((e) => e.installed && e.signedIn !== false && !e.risk));
 
 // Only what the AI program itself said about the plan's limit.
 function limitNote() {
@@ -67,12 +77,12 @@ function limitNote() {
 
 // ---- first page -----------------------------------------------------------------------
 
-const STAGE = { new: 'New', sorted: 'Sorted', running: 'Working', paused: 'Paused', built: 'Built', done: '' };
+const STAGE = { new: 'Not sorted yet', sorted: 'Sorted', running: 'Working', paused: 'Paused', built: 'Built', done: '' };
 const stageOf = (m) => (m.stage === 'done' && m.summary ? (m.summary.open ? many(m.summary.open, 'question') + ' for you' : m.summary.merged ? 'Merged' : 'Ready to review') : STAGE[m.stage]);
 
 function home() {
-  if (!isReady()) return firstAI();
-  const fresh = state.downloads.filter((d) => !state.meetings.some((m) => m.title && d.name.endsWith(m.title)));
+  const fresh = state.downloads;
+  if ((!isReady() && !state.meetings.length) || view === 'ai') return firstAI();
   if (!state.demo && !state.settings.helper && !state.meetings.length && !fresh.length) return firstHelper();
   const take = async (file) => { if (!file) return; const { id } = await api('upload', { name: file.name, text: await file.text() }); await show('meeting', id)(); };
   const pick = el('input', { type: 'file', accept: '.json,.txt,.md', className: 'hide', onchange: go((e) => take(e.target.files[0])) });
@@ -84,13 +94,17 @@ function home() {
     el('h1', { textContent: some ? 'Your meetings' : 'No meetings yet' }),
     !some && soft('In your next Google Meet call, press “Tell everyone and start” in the small panel. After you press Stop, the meeting shows up here.'),
     problem && text('div', 'note', problem),
+    !isReady() && el('div', { className: 'note' }, 'No AI program is ready, so nothing new can be sorted or built. ', link('Connect one', show('ai'))),
     now && el('div', { className: 'note plain now' }, el('span', {}, `${now.status === 'listening' ? (now.speaking ? 'Speaking in' : now.hand ? 'Its hand is up in' : 'Listening in') : now.status === 'asking' ? 'Waiting to be let in to' : 'Joining'} ${now.name}.${now.note ? ' ' + now.note : ''}`), button('Leave the call', async () => { await api('leavecall', {}); await draw(); })),
+    state.meetings.length > 0 && asking(),
     some && el('div', { className: 'rows' },
       fresh.map((d) => el('button', { className: 'meeting', onclick: go(async () => show('meeting', (await api('open', { file: d.file })).id)()) }, el('b', { textContent: d.name }), text('span', 'tag', 'In your Downloads'))),
       state.meetings.map((m) => el('button', { className: 'meeting', onclick: go(show('meeting', m.id)) }, el('b', { textContent: m.title }), text('span', 'tag', [stageOf(m), day(m.startedAt)].filter(Boolean).join(', '))))),
-    el('p', { className: 'soft', style: 'margin-top:18px' }, link('Open a meeting file', () => pick.click()), pick),
-    state.meetings.length > 0 && asking());
+    el('p', { className: 'soft', style: 'margin-top:18px' }, link('Open a meeting file', () => pick.click()), pick, !some && [' or ', example()]));
 }
+
+// A finished sample, in a window of its own. Nothing is sent anywhere.
+const example = () => link('look at a sample', async () => { const w = window.open('', '_blank'); const { url } = await api('example', {}); if (w) w.location = url; else location.href = url; });
 
 function asking() {
   const last = state.job && state.job.done && state.job.step === 'ask' ? state.job : null;
@@ -98,7 +112,7 @@ function asking() {
   const send = go(async () => { if (field.value.trim()) { await api('ask', { question: field.value }); await draw(); } });
   field.addEventListener('keydown', (e) => { if (e.key === 'Enter') send(e); });
   const a = last && last.answer;
-  return [el('div', { className: 'side', style: 'margin-top:44px' }, field, el('button', { textContent: 'Ask', onclick: send })),
+  return [el('div', { className: 'side', style: 'margin-top:22px' }, field, el('button', { textContent: 'Ask', onclick: send })),
     last && last.error && last.error.kind !== 'stopped' && text('div', 'note', last.error.message),
     a && el('div', { style: 'margin-top:18px' }, el('p', { textContent: a.answer, style: 'white-space:pre-line' }), a.quotes.map(said), a.replaced.length > 0 && more('replaced', 'What this replaced', () => a.replaced.map(said)), a.partly && soft('There’s too much to read at once, so only the parts near your question were used.'))];
 }
@@ -109,20 +123,21 @@ const said = (q) => el('blockquote', {}, el('time', { textContent: q.at }), ' ',
 function firstAI() {
   const both = state.engines;
   page(
-    text('p', 'soft', 'Step 1 of 2'),
+    state.meetings.length ? link('All meetings', show('home')) : text('p', 'soft', 'Step 1 of 2'),
     el('h1', { textContent: 'Connect an AI program' }),
     soft('Meet Teammate works with your own Claude or Google plan. One is enough. It never sees your sign-in.'),
     problem && text('div', 'note', problem),
-    el('div', { className: 'rows' }, both.map((e) => el('div', { className: 'row' }, el('div', { className: 'top' }, text('b', '', e.name), text('span', 'tag', e.risk ? 'Unsafe settings' : e.installed ? 'Not signed in' : 'Not installed')), el('p', { className: 'soft' }, e.risk ? e.risk + ' Change that first, or use the other one.' : e.installed ? e.signIn : ['Install it from ', el('a', { href: e.install, target: '_blank', rel: 'noreferrer', textContent: 'its own page' }), '. ', e.signIn])))),
-    el('div', { className: 'acts' }, button('I’ve done that', async () => { await api('recheck', {}); state = await api('state'); if (!isReady()) problem = 'Neither program is ready yet.'; await draw(); }, { className: 'main' })));
+    el('div', { className: 'rows' }, state.git === false && el('div', { className: 'row' }, el('div', { className: 'top' }, text('b', '', 'Git'), text('span', 'tag', 'Not installed')), el('p', { className: 'soft' }, 'It keeps your changes on a branch of their own. Install it from ', el('a', { href: 'https://git-scm.com/downloads', target: '_blank', rel: 'noreferrer', textContent: 'git-scm.com' }), '.')), both.map((e) => el('div', { className: 'row' }, el('div', { className: 'top' }, text('b', '', e.name), text('span', 'tag', e.risk ? 'Unsafe settings' : e.installed ? 'Not signed in' : 'Not installed')), el('p', { className: 'soft' }, e.risk ? e.risk + ' Change that first, or use the other one.' : e.installed ? e.signIn : ['Install it from ', el('a', { href: e.install, target: '_blank', rel: 'noreferrer', textContent: 'its own page' }), '. ', e.signIn])))),
+    el('div', { className: 'acts' }, button('I’ve done that', async () => { await api('recheck', {}); state = await api('state'); if (!isReady()) problem = state.git === false ? 'Git isn’t installed yet.' : 'Neither program is ready yet.'; else if (view === 'ai') view = 'home'; await draw(); }, { className: 'main' }), !state.meetings.length && el('span', { className: 'soft' }, 'Or ', example(), ' first.')));
 }
 
+const helperSteps = () => el('ol', {}, el('li', {}, 'Open ', el('code', { textContent: 'chrome://extensions' }), ' in Chrome. ', copy('Copy', 'chrome://extensions')), el('li', { textContent: 'Switch on Developer mode, top right.' }), el('li', {}, 'Press Load unpacked and choose this folder:', el('div', { className: 'code' }, el('code', { textContent: state.extension }), copy('Copy', state.extension))));
 function firstHelper() {
   page(
     text('p', 'soft', 'Step 2 of 2'),
     el('h1', { textContent: 'Add the helper to Chrome' }),
     soft('It shows a small panel in your Google Meet calls and saves what’s said.'),
-    el('ol', {}, el('li', {}, 'Open ', el('code', { textContent: 'chrome://extensions' }), ' in Chrome. ', copy('Copy', 'chrome://extensions')), el('li', { textContent: 'Switch on Developer mode, top right.' }), el('li', {}, 'Press Load unpacked and choose this folder:', el('div', { className: 'code' }, el('code', { textContent: state.extension }), copy('Copy', state.extension)))),
+    helperSteps(),
     el('div', { className: 'acts' }, button('It’s added', async () => { await api('settings', { helper: true }); await draw(); }, { className: 'main' })));
 }
 
@@ -136,6 +151,8 @@ const quotesOf = (i) => { const seen = new Set(); return [...i.quotes, ...i.agre
 const why = (m, i) => more('why' + i.id, 'What was said', () => [i.reason && soft(i.reason), quotesOf(i).map(quote), i.earlier.length > 0 && el('p', { className: 'soft', style: 'margin-top:10px' }, 'Earlier versions, not used: ', i.earlier.map((e, n) => [n ? ', ' : '', el('s', { textContent: e.value || e.quote })])), i.screens.map((s) => shot(m, s))]);
 const before = (i) => i.before && soft(`${i.before.how === 'picks_up' ? 'Picked up from' : 'Goes against a decision from'} ${i.before.meeting}, ${i.before.date}: ${i.before.change || i.before.title}`);
 const answer = (m, i, a) => async () => { await api('answer', { id: m.id, item: i.id, answer: a }); await draw(); };
+// Every line the change touched, exactly as in the project.
+const allLines = (t) => el('div', { className: 'code' }, el('code', { style: 'white-space:pre-wrap' }, t.split('\n').filter((l) => !/^(index |new file mode|deleted file mode|--- |\+\+\+ |@@ )/.test(l)).map((l) => (l.startsWith('diff --git') ? [text('b', '', l.replace(/^diff --git a\/.* b\//, '')), '\n'] : [text('span', l[0] === '+' ? 'ok' : l[0] === '-' ? 'look' : 'soft', l), '\n']))));
 const act = (m, i, what, extra = {}) => async () => { await api(what, { id: m.id, item: i.id, ...extra }); await draw(); };
 
 function place(m, i) {
@@ -150,29 +167,31 @@ function place(m, i) {
   return more('place' + i.id, `Where: ${p.file}${on.length ? `, on ${on.length > 3 ? on.length + ' pages' : on.join(', ')}` : ''}`, () => [el('div', { className: 'code' }, el('code', {}, text('span', 'soft', `Line ${p.line}`), el('br'), p.text)), soft([w.places.length > 1 ? `${many(w.places.length - 1, 'more line')} to change.` : '', w.how].filter(Boolean).join(' ')), w.elsewhere.length > 0 && soft(`The same words are also in ${w.elsewhere.map((e) => e.file).join(', ')}. Those stay as they are.`), el('div', { style: 'margin-top:10px' }, box)]);
 }
 
-const isNo = (o) => /^(no|nope|none|don.?t|do not|leave|skip)\b/i.test(o);
+const plainNo = (o) => /^(no|nope|none|leave it out)\W*$/i.test(o);
 function openRow(m, i) {
   const a = m.answers[i.id];
+  const isNo = (o) => o === i.none || plainNo(o);
   const isWhere = i.kind === 'where';
   const give = (t) => (i.kind === 'twice' ? { do: 'build', text: i.answer || i.change, anyway: true } : isWhere ? { do: 'build', text: i.answer || i.change, where: t } : { do: 'build', text: t });
   const field = el('input', { type: 'text', value: isWhere ? i.whereAnswer : a && a.do === 'build' && !i.options.includes(a.text) ? a.text : '', placeholder: isWhere ? 'For example: the price on the menu page' : 'Say it in your own words', 'aria-label': 'Your answer for ' + i.title });
   field.addEventListener('change', go(async () => { if (field.value.trim()) { await api('answer', { id: m.id, item: i.id, answer: give(field.value.trim()) }); await draw(); } }));
-  const head = i.kind === 'broke' ? `This broke ${i.failed.join(' and ')}, so it isn’t on the branch.` : i.kind === 'held' ? 'This was held back. ' + i.why.join(' ') : i.question || i.change;
+  const head = i.kind === 'broke' ? `This broke ${i.failed.join(' and ')}, so it isn’t on the branch.` : i.kind === 'held' ? i.why.join(' ') : i.question || i.change;
   const own = isWhere || !!field.value || opened.has('own' + i.id);
   const box = el('div', { className: own ? '' : 'hide', style: 'margin-top:10px' }, field);
   const options = [...i.options].sort((x, y) => (y === i.suggest) - (x === i.suggest));
   return el('div', { className: 'row' }, text('b', 'name', i.title), el('p', { textContent: head }), before(i),
-    i.holds.slice(0, 1).map((x) => [soft(x.why), x.quote && quote(x)]),
+    (m.sorted.alone ? [] : i.holds.slice(0, 1)).map((x) => [soft(x.why), x.quote && quote(x)]),
     i.suggest && soft(`Suggested: ${i.suggest}.${i.suggestWhy ? ' ' + i.suggestWhy : ''}`),
-    el('div', { className: 'opts' }, options.map((o) => button(o, answer(m, i, isNo(o) ? { do: 'skip' } : give(o)), { 'aria-pressed': String(!!a && a.text === o) })), !options.length && !isWhere && i.change && button(i.kind === 'question' ? 'Build it' : 'Try again', answer(m, i, { do: 'build', text: i.change })), !options.some(isNo) && button('Leave it out', answer(m, i, { do: 'skip' })), i.kind !== 'twice' && !own && button('Something else', () => { opened.add('own' + i.id); box.classList.remove('hide'); field.focus(); })),
+    el('div', { className: 'opts' }, options.map((o) => button(o, answer(m, i, isNo(o) ? { do: 'skip' } : give(o)), { 'aria-pressed': String(!!a && a.text === o) })), !options.length && !isWhere && i.change && (i.ask ? button('Allow it', answer(m, i, { do: 'build', text: i.answer, anyway: true })) : button(i.kind === 'question' ? 'Build it' : 'Try again', answer(m, i, { do: 'build', text: i.kind === 'question' ? '' : i.answer, again: i.kind === 'question' ? undefined : Date.now() }))), !options.some(isNo) && button('Leave it out', answer(m, i, { do: 'skip' })), i.kind !== 'twice' && !own && button('Something else', () => { opened.add('own' + i.id); box.classList.remove('hide'); field.focus(); })),
     box,
     isWhere && i.whereAnswer && soft('Your answer is used when you press the button below.'),
     i.kind === 'broke' && i.tail && more('tail' + i.id, 'What failed', () => el('div', { className: 'code' }, el('code', { textContent: i.tail.slice(-1500), style: 'white-space:pre-wrap' }))),
+    i.lines && more('code' + i.id, 'The code', () => allLines(i.lines)),
     why(m, i));
 }
 
-const readyRow = (m, i) => el('div', { className: 'row pick' }, el('input', { type: 'checkbox', checked: true, 'aria-label': 'Build ' + i.title, onchange: go(answer(m, i, { do: 'skip' })) }), el('div', {}, el('div', { className: 'top' }, text('b', 'name', i.title), i.answered && link('Change your answer', answer(m, i, null))), el('p', { textContent: i.change }), before(i), i.on && soft(`Waits for your answer on ${i.on.join(' and ')}, because it builds on it.`), place(m, i), why(m, i)));
-const leftRow = (m, i) => el('div', { className: 'row' }, el('div', { className: 'top' }, text('b', 'name', i.title), i.label === 'You left it out' ? link('Put it back', answer(m, i, null)) : i.undone ? link('Put it back', act(m, i, 'redo')) : text('span', 'tag' + (i.ok === false ? ' look' : ''), i.label)), i.notes.map((n) => text('p', 'look', n)), why(m, i));
+const readyRow = (m, i) => el('div', { className: 'row pick' }, el('input', { type: 'checkbox', checked: i.kind !== 'off', 'aria-label': 'Build ' + i.title, onchange: go(answer(m, i, i.kind === 'off' ? null : { do: 'skip' })) }), el('div', {}, el('div', { className: 'top' }, text('b', 'name', i.title), i.answered && link('Change your answer', answer(m, i, null))), el('p', { className: i.kind === 'off' ? 'soft' : '', textContent: i.change }), i.answer && soft(`You decided: ${i.answer}`), before(i), i.on && soft(`Waits for your answer on ${i.on.join(' and ')}, because it builds on it.`), place(m, i), why(m, i)));
+const leftRow = (m, i) => el('div', { className: 'row' }, el('div', { className: 'top' }, text('b', 'name', i.title), i.label === 'You left it out' ? link('Put it back', answer(m, i, null)) : i.undone ? link('Put it back', act(m, i, 'redo')) : ['deferred', 'rejected', 'brainstorm'].includes(i.status) ? el('span', { className: 'top' }, text('span', 'tag' + (i.ok === false ? ' look' : ''), i.label), link('Build it anyway', answer(m, i, { do: 'build', text: '' }))) : text('span', 'tag' + (i.ok === false ? ' look' : ''), i.label)), i.notes.map((n) => text('p', 'look', n)), why(m, i));
 
 function builtRow(m, i) {
   const busy = state.job && !state.job.done && state.job.meeting === m.id;
@@ -182,11 +201,11 @@ function builtRow(m, i) {
   field.addEventListener('keydown', (e) => { if (e.key === 'Enter') send(e); });
   const adj = el('div', { className: 'side' + (opened.has('adj' + i.id) ? '' : ' hide'), style: 'margin-top:10px' }, field, el('button', { textContent: 'Send', disabled: busy, onclick: send }));
   const over = m.run && m.run.merged && !m.run.merged.undone;
-  return el('div', { className: 'row' }, el('div', { className: 'top' }, text('b', 'name', i.title), text('span', 'tag ' + (i.ok ? 'ok' : i.ok === false ? 'look' : ''), i.state === 'already' ? 'Already there' : i.kept ? 'Kept' : i.ok ? 'Checked' : i.ok === false ? 'Look at this' : 'Not checked')),
-    el('p', { textContent: i.change }), i.state === 'already' ? soft(i.summary) : (i.affects || i.adjusts.length > 0) && soft([i.affects, i.adjusts.length ? `Adjusted: ${i.adjusts.join('. ')}.` : ''].filter(Boolean).join(' ')), i.notes.map((n) => text('p', 'look', n)),
+  return el('div', { className: 'row' }, el('div', { className: 'top' }, text('b', 'name', i.title), text('span', 'tag ' + (i.ok ? 'ok' : i.ok === false ? 'look' : ''), i.state === 'merged' ? 'Merged earlier' : i.state === 'already' ? 'Already there' : i.kept ? 'Kept' : i.ok ? 'AI checked' : i.ok === false ? 'Look at this' : 'Not checked')),
+    el('p', { textContent: i.change }), i.answer && soft(`You decided: ${i.answer}`), i.state === 'already' ? soft(i.summary) : (i.affects || i.adjusts.length > 0) && soft([i.affects, i.adjusts.length ? `Adjusted: ${i.adjusts.join('. ')}.` : ''].filter(Boolean).join(' ')), i.notes.map((n) => text('p', 'look', n)),
     i.commit && !over && el('div', { className: 'opts' }, button(i.kept ? 'Kept' : 'Keep', act(m, i, 'keep', { yes: !i.kept }), { 'aria-pressed': String(i.kept), disabled: busy }), button('Undo', act(m, i, 'undo'), { disabled: busy }), button('Adjust', () => { adj.classList.toggle('hide'); opened.has('adj' + i.id) ? opened.delete('adj' + i.id) : opened.add('adj' + i.id); field.focus(); }, { disabled: busy })), i.commit && !over && adj,
     pic && more('pic' + i.id, 'Before and after', () => (pic.error ? soft(pic.error) : [pic.same && soft('The page looks the same in both pictures.'), el('div', { className: 'two' }, ['before', 'after'].map((k) => el('figure', {}, el('figcaption', { textContent: k === 'before' ? 'Before' : 'After' }), shotOf(m, pic[k], k))))])),
-    i.commit && more('code' + i.id, 'The code', () => [soft(i.summary), i.line && el('div', { className: 'code' }, el('code', {}, text('span', 'soft', i.file), el('br'), i.line)), soft(`Commit ${i.commit.slice(0, 7)}, ${i.files.join(', ')}${i.repaired ? '. Repaired once after a failed check' : ''}`)]),
+    i.commit && more('code' + i.id, 'The code', () => [soft(i.summary), i.lines && allLines(i.lines), soft(`Commit ${i.commit.slice(0, 7)}, ${i.files.join(', ')}${i.repaired ? '. Repaired once after a failed check' : ''}`)]),
     why(m, i));
 }
 
@@ -200,7 +219,7 @@ function chooser(m, n) {
     if (!field.value.trim()) return;
     project = await api('project', { folder: field.value });
     info.className = project.ok ? 'soft' : 'look';
-    info.textContent = project.ok ? `${project.name}, from ${project.branch}.${project.checks.length ? '' : ' It has no tests, so changes can’t be tested.'}${project.unsaved ? ` ${many(project.unsaved, 'file')} not committed yet, which the new branch won’t include.` : ''}` : project.why;
+    info.textContent = project.ok ? `${project.name}${project.sub ? `, ${project.sub}` : ''}, from ${project.branch}.${project.checks.length ? '' : ' It has no tests, so changes can’t be tested.'}${project.unsaved ? ` ${many(project.unsaved, 'file')} not committed yet, which the new branch won’t include.` : ''}` : project.why;
     press.disabled = !project.ok || !n;
   };
   field.addEventListener('change', go(look));
@@ -217,12 +236,13 @@ function merging(m) {
   const mine = state.job && state.job.meeting === m.id && state.job.step === 'merge' && state.job.done ? state.job : null;
   const e = mine && mine.error;
   const paired = state.hub && state.hub.telegram.paired;
-  if (g && !g.undone) return el('div', { className: 'end' }, el('p', { textContent: `Merged into ${g.into}${g.remote ? ' and sent online' : ''}, ${day(g.at)}.` }), e && text('div', 'note', e.message), !g.found && el('div', { className: 'acts', style: 'margin-top:14px' }, button('Undo the merge', async () => { await api('unmerge', { id: m.id, publishOk: !!(e && e.kind === 'publish') }); await draw(); })));
+  if (g && !g.undone) return el('div', { className: 'end' }, el('p', { textContent: `Merged into ${g.into}${g.remote ? ' and sent online' : ''}, ${day(g.at)}.` }), g.behind && soft(`Your own folder is one step behind. Pull when you like.`), g.packs && soft('The packages changed, so run npm install before you start it again.'), e && text('div', 'note', e.message), !g.found && el('div', { className: 'acts', style: 'margin-top:14px' }, button('Undo the merge', async () => { await api('unmerge', { id: m.id, publishOk: !!(e && e.kind === 'publish') }); await draw(); })));
   const ok = r.checked && r.checked.commit === r.head;
+  if (m.moved) return el('div', { className: 'end' }, el('div', { className: 'note plain' }, `Somebody changed ${r.branch} outside this app.`), el('div', { className: 'acts', style: 'margin-top:14px' }, button('Check it as it is now', async () => { await api('adopt', { id: m.id }); await draw(); }, { className: 'main' })));
   if (!ok) return el('div', { className: 'end' }, el('div', { className: 'acts', style: 'margin-top:0' }, button('I’ve checked these changes', async () => { await api('checked', { id: m.id, commit: r.head }); await draw(); }, { className: 'main' }), text('span', 'soft', `Then you can merge them into ${r.baseBranch}.`)));
   const publish = m.publishes ? `This will probably put the site online, because ${m.publishes}.` : '';
   return el('div', { className: 'end' }, e && text('div', 'note', e.message), mine && mine.request && el('div', { className: 'note plain' }, mine.request.url ? ['The branch is online. ', el('a', { href: mine.request.url, target: '_blank', rel: 'noreferrer', textContent: mine.request.opened ? 'See the request' : 'Open the request' })] : `The branch ${r.branch} is online.`),
-    el('div', { className: 'acts', style: 'margin-top:0' }, e && e.kind === 'protected' ? button('Open a request for review', async () => { await api('request', { id: m.id }); await draw(); }, { className: 'main' }) : button(`Merge into ${r.baseBranch}`, async () => { await api('merge', { id: m.id, publishOk: !!publish }); await draw(); }, { className: 'main' }), text('span', 'soft', publish || (paired ? 'Or send “merge it” on Telegram.' : 'The tests run once more before anything is merged.'))));
+    el('div', { className: 'acts', style: 'margin-top:0' }, e && e.kind === 'protected' ? button('Open a request for review', async () => { await api('request', { id: m.id }); await draw(); }, { className: 'main' }) : e && e.kind === 'conflict' ? button(`Build again on the latest ${r.baseBranch}`, async () => { await api('rebuild', { id: m.id }); await draw(); }, { className: 'main' }) : button(`Merge into ${r.baseBranch}`, async () => { await api('merge', { id: m.id, publishOk: !!publish }); await draw(); }, { className: 'main' }), text('span', 'soft', publish || (paired ? 'Or send “merge it” on Telegram.' : 'The tests run once more before anything is merged.'))));
 }
 
 function documents(m) {
@@ -258,10 +278,14 @@ async function meeting() {
   const kind = (f) => (r ? r.open.filter(f) : []);
   const ready = kind((i) => i.kind === 'ready');
   const wait = kind((i) => i.kind === 'waiting');
+  // What was unticked stays in its place until something is built.
+  const off = r && !run ? r.left.filter((i) => i.label === 'You left it out' && i.sorted === 'finalized').map((i) => ({ ...i, kind: 'off' })) : [];
+  const left = r ? r.left.filter((i) => !off.some((o) => o.id === i.id)) : [];
+  const red = run && run.before ? Object.entries(run.before).filter(([, b]) => !b.ok).map(([k, b]) => (b.why === 'time' ? `${k} didn’t finish` : `${k} failed`)) : [];
   const ask = kind((i) => i.kind !== 'ready' && i.kind !== 'waiting');
-  const wheres = ask.filter((i) => i.kind === 'where').length;
+  const wheres = ask.filter((i) => ['where', 'how'].includes(i.kind)).length;
   const s = m.summary;
-  const headline = !r ? null : audit ? `${many(s.built, 'change')} built${s.look ? `, ${s.look} to look at` : audit.clean ? ' and checked' : ''}${s.open ? `, ${many(s.open, 'question')} for you` : ''}.` : `${many(ready.length + wait.length, 'change')} agreed${ask.length ? `, ${many(ask.length, 'question')} for you` : ''}.`;
+  const headline = !r ? null : audit ? `${many(s.built, 'change')} built${s.look ? `, ${s.look} to look at` : audit.clean && s.built ? ' and checked by AI' : ''}${s.open ? `, ${many(s.open, 'question')} for you` : ''}.` : `${many(ready.length + wait.length, 'change')} agreed${ask.length ? `, ${many(ask.length, 'question')} for you` : ''}.`;
   const section = (title, list, row) => list.length > 0 && [el('h2', { textContent: title }), el('div', { className: 'rows' }, list.map((i) => row(m, i)))];
   const err = mine && mine.done && mine.error && mine.error.kind !== 'stopped' && mine.step !== 'merge' ? mine.error : null;
   page(
@@ -269,10 +293,13 @@ async function meeting() {
     el('h1', { textContent: m.title, style: 'margin-top:14px' }),
     soft([day(m.startedAt), m.people.join(', ')].filter(Boolean).join('. ')),
     headline && text('p', 'lead', headline),
+    m.sorted && m.sorted.alone && soft('You were alone in this call, so nothing counts as agreed yet. Choose what to build.'),
+    red.length > 0 && soft(`${red.join(' and ')} before any change was made, so ${red.length === 1 ? 'it' : 'they'} can’t show whether something broke.`),
     m.sorted && m.sorted.summary && el('p', { textContent: m.sorted.summary }),
     problem && text('div', 'note', problem),
-    !busy && limitNote(),
+    !busy && !(err && err.kind === 'limit') && limitNote(),
     err && text('div', 'note', err.message + (err.kind === 'limit' ? ' Finished work is kept. Come back when the limit resets and go on from here.' : err.kind === 'signin' ? ' Sign in, then go on from here.' : '')),
+    run && run.state === 'paused' && !busy && el('div', { className: 'acts' }, button('Go on building', async () => { await api('build', { id: m.id, folder: run.root }); await draw(); }, { className: 'main' })),
     !r && el('div', { className: 'acts' }, button('Sort the decisions', async () => { await api('sort', { id: m.id }); await draw(); }, { className: 'main', disabled: busy })),
     !r && !state.demo && soft(`Sends the words and pictures to ${engine(state.use.sort)} under your own account, about ${count(m.estimate)} tokens.`),
     audit && audit.reviewError && el('div', { className: 'note' }, `The reviewer didn’t finish: ${audit.reviewError.message} `, link('Review again', async () => { await api('audit', { id: m.id }); await draw(); })),
@@ -280,11 +307,11 @@ async function meeting() {
     section('For you to decide', ask, openRow),
     r && section('Built', r.built, builtRow),
     audit && (audit.extras.length > 0 || audit.branch.length > 0) && [el('h2', { textContent: 'Also look at' }), audit.branch.map((b) => text('div', 'note', b)), audit.extras.map((x) => el('div', { className: 'row' }, el('p', { textContent: x.note }), el('div', { className: 'code' }, el('code', {}, text('span', 'soft', x.file), el('br'), x.line))))],
-    section(run ? 'Not built yet' : 'Will be built', [...ready, ...wait], readyRow),
-    r && !busy && ready.length + wait.length + wheres > 0 && chooser(m, ready.length + wait.length + ask.filter((i) => i.kind === 'where' && i.whereAnswer).length),
+    section(run ? 'Not built yet' : 'Will be built', [...ready, ...wait, ...off].sort((a, b) => +a.id.slice(1) - +b.id.slice(1)), readyRow),
+    r && !busy && !(run && run.state === 'paused') && ready.length + wait.length + off.length + wheres > 0 && chooser(m, ready.length + wait.length + ask.filter((i) => (i.kind === 'where' && i.whereAnswer) || (i.kind === 'how' && i.answer)).length),
     !busy && merging(m),
     el('div', { className: 'mores' },
-      r && r.left.length > 0 && more('left', `Left out (${r.left.length})`, () => r.left.map((i) => leftRow(m, i))),
+      left.length > 0 && more('left', `Left out (${left.length})`, () => left.map((i) => leftRow(m, i))),
       r && m.sorted.jobs.length > 0 && more('jobs', `Jobs that need no code (${m.sorted.jobs.length})`, () => [...m.sorted.jobs].sort((a, b) => !a.who - !b.who || a.who.localeCompare(b.who)).map((j) => el('div', { className: 'row' }, el('div', { className: 'top' }, text('b', 'name', j.what), text('span', 'tag', [j.who || 'Person not given', j.when].filter(Boolean).join(', '))), quote(j)))),
       m.unsaid.length > 0 && more('unsaid', `What your teammate didn’t get to say (${m.unsaid.length})`, () => m.unsaid.map((u) => el('div', { className: 'row' }, el('p', { textContent: u.say }), soft(`${u.at}, ${u.why}. ${u.proof}`)))),
       r && m.sorted.loose.length + m.sorted.warned.length > 0 && more('loose', `Lines worth a second look (${m.sorted.loose.length + m.sorted.warned.length})`, () => [m.sorted.loose.length > 0 && soft('Sounded like a decision, but isn’t on the list.'), m.sorted.loose.map(quote), m.sorted.warned.map((w) => [soft(`Ignored on purpose. ${w.why}`), quote(w)])]),
@@ -293,7 +320,7 @@ async function meeting() {
       m.heard.length > 0 && more('names', 'Correct names', () => people(m)),
       r && more('share', 'Share and save', () => el('div', { className: 'opts', style: 'margin-top:0' }, copy('Copy the list for the team', m.teamText), button('Save the review as a file', async () => { const x = await fetch('/api/report/' + encodeURIComponent(m.id), { headers: { 'x-teammate': key } }); save(await x.blob(), fileName(m.title) + ' review.html'); }), run && copy('Copy the branch name', run.branch), !busy && !run && button('Sort again', async () => { await api('sort', { id: m.id }); await draw(); }))),
       m.used.steps > 0 && more('use', 'Plan use', () => usage(m))),
-    el('p', { style: 'margin-top:28px' }, el('button', { className: 'link', textContent: 'Delete this meeting', onclick: async (e) => { const b = e.currentTarget; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Delete it for good? The branch stays in your project.'; return; } try { await api('remove', { id: m.id }); here = null; view = 'home'; } catch (x) { problem = x.message; } draw(); } })));
+    el('p', { style: 'margin-top:28px' }, el('button', { className: 'link', textContent: 'Delete this meeting', onclick: async (e) => { const b = e.currentTarget; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Delete it for good, with its file in Downloads? The branch stays in your project.'; return; } try { await api('remove', { id: m.id }); here = null; view = 'home'; } catch (x) { problem = x.message; } draw(); } })));
 }
 
 // ---- settings ---------------------------------------------------------------------------
@@ -315,6 +342,7 @@ function settings() {
       line('Telegram', !h ? 'Not in the demo' : h.telegram.paired ? 'On' : 'Off', show('telegram'))),
     el('div', { className: 'mores' },
       more('ai', `AI program: ${state.use.build ? engine(state.use.build) : 'none'}${state.use.audit && state.use.audit !== state.use.build ? `, checked by ${engine(state.use.audit)}` : ''}`, () => [state.engines.map((e) => el('label', { className: 'choice' }, el('input', { type: 'radio', name: 'engine', checked: state.use.build === e.id, disabled: !e.installed || e.signedIn === false || !!e.risk, onchange: go(() => set({ engine: e.id })) }), el('span', {}, e.name, ' ', text('span', 'soft', e.risk ? 'Unsafe settings' : !e.installed ? 'Not installed' : e.signedIn === false ? 'Not signed in' : 'Makes the changes')))), soft('When both are ready, the other one checks the result.'), el('div', { className: 'opts' }, button('Check again', async () => { await api('recheck', {}); await draw(); }))]),
+      more('helper', 'The Chrome helper', () => [helperSteps(), soft('After an update, press the round arrow on its card on that page.')]),
       more('terms', 'Names and terms your team uses', () => [soft('Captions mishear names. List the ones that matter, separated by commas.'), el('textarea', { rows: 3, value: (s.terms || []).join(', '), 'aria-label': 'Names and terms your team uses', style: 'margin-top:8px', onchange: go((e) => api('settings', { terms: e.target.value.split(/[,\n]/) })) })]),
       known.length > 0 && more('known', `Corrections it remembers (${known.length})`, () => known.map(([a, b, body]) => el('div', { className: 'row' }, el('div', { className: 'top' }, el('span', {}, text('b', '', a), ' means ', b), link('Remove', async () => { await api('forget', body); await draw(); })))))));
 }
@@ -344,7 +372,7 @@ function seat() {
   if (!h.paired && !h.joins.length) return page(top(3, 'Connect that profile', 'In the new profile, add the Chrome helper as you did in your own. Press its icon, paste this code, and press “Pair with the app”.'),
     el('div', { className: 'code' }, el('code', { textContent: h.code }), copy('Copy', h.code)), soft('In that profile, open a Meet link once and allow the microphone. Under the site’s settings, set Sound to Allow.'), el('div', { className: 'acts' }, button('I’ve paired it', async () => { state = await api('state'); if (!state.hub.paired) problem = 'The app hasn’t heard from that profile yet.'; await draw(); }, { className: 'main' }), link('Choose another profile', () => set({ seatProfile: '' }))));
   if (editing) return form(h);
-  page(top(0, 'Joining calls by itself', h.joins.length ? 'This computer has to be on and awake at the time.' : 'Save a meeting, and it joins at the time you set.'),
+  page(top(0, 'Joining calls by itself', h.joins.length ? 'This computer has to be on and awake at the time, with this app open.' : 'Save a meeting, and it joins at the time you set.'),
     !h.voice && text('div', 'note', 'This computer has no voice, so it writes in the chat instead of speaking.'),
     h.joins.length > 0 && el('div', { className: 'rows' }, h.joins.map((j) => el('div', { className: 'row' }, el('div', { className: 'top' }, text('b', 'name', j.name), text('span', 'tag', nextOf(j))), el('div', { className: 'opts' }, button('Join now', async () => { const { said } = await api('joinnow', { id: j.id }); if (said) problem = said; await draw(); }), button('Edit', async () => { editing = j; await draw(); }))))),
     el('div', { className: 'acts' }, button('Add a meeting', async () => { editing = { name: '', link: '', days: [], time: '', project: state.settings.projects[0] || '', build: true, team: false }; await draw(); }, { className: h.joins.length ? '' : 'main' })),
@@ -358,14 +386,14 @@ function form() {
   const days = new Set(j.days);
   const f = { name: input('Name', { value: j.name, placeholder: 'Weekly standup' }), link: input('Meet link', { value: j.link, placeholder: 'https://meet.google.com/abc-defg-hij' }), time: input('Time', { value: j.time || (j.once ? new Date(j.once).toTimeString().slice(0, 5) : ''), type: 'time' }), project: input('Project folder', { value: j.project, list: 'known' }) };
   const val = (x) => f[x].querySelector('input').value.trim();
-  const box = (label, note, key2) => el('label', { className: 'choice' }, el('input', { type: 'checkbox', checked: j[key2], onchange: (e) => { j[key2] = e.target.checked; } }), el('span', {}, label, ' ', text('span', 'soft', note)));
+  const box = (label, note, key2) => el('label', { className: 'choice' }, el('input', { type: 'checkbox', checked: j[key2], onchange: (e) => { j[key2] = e.target.checked; if (key2 === 'team') { for (const k of ['name', 'link', 'project']) j[k] = val(k); j.time = val('time'); j.days = [...days]; draw(); } } }), el('span', {}, label, ' ', text('span', 'soft', note)));
   page(link('Back', async () => { editing = null; await draw(); }), el('h1', { textContent: j.id ? j.name : 'Add a meeting', style: 'margin-top:14px' }), problem && text('div', 'note', problem),
     f.name, f.link, f.time,
     el('div', { className: 'opts', role: 'group', 'aria-label': 'Days' }, [1, 2, 3, 4, 5, 6, 0].map((d) => el('button', { textContent: DAYS[d], 'aria-pressed': String(days.has(d)), onclick: (e) => { days.has(d) ? days.delete(d) : days.add(d); e.currentTarget.setAttribute('aria-pressed', String(days.has(d))); } }))),
     soft('With no day chosen, it joins once.'),
     f.project, el('datalist', { id: 'known' }, state.settings.projects.map((k) => el('option', { value: k }))),
-    box('Build the agreed changes right after the call', 'on a separate branch', 'build'),
     box('Only my team is in this call', 'then it may speak about the code and earlier decisions', 'team'),
+    j.team && box('Build the agreed changes right after the call', 'on a separate branch', 'build'),
     el('div', { className: 'acts' }, button('Save', async () => { const t = val('time'); const d = new Date(); if (t) { const [h, n] = t.split(':').map(Number); d.setHours(h, n, 0, 0); if (d <= new Date()) d.setDate(d.getDate() + 1); } Object.assign(j, { name: val('name'), link: val('link'), time: days.size ? t : '', once: t && !days.size ? d.getTime() : null, project: val('project'), days: [...days] }); await api('join', { ...j, profile: state.settings.seatProfile }); editing = null; await draw(); }, { className: 'main' }), j.id && button('Remove', async () => { await api('unjoin', { id: j.id }); editing = null; await draw(); })));
 }
 
@@ -391,24 +419,29 @@ function telegram() {
 // ---- drawing --------------------------------------------------------------------------------
 
 let running = false;
+let down = false;
 function progress() {
   const j = state.job;
   const on = j && !j.done;
   live.classList.toggle('hide', !on);
-  if (on) live.replaceChildren(el('span', { textContent: j.say }), el('button', { textContent: 'Stop', onclick: go(() => api('stop', {})) }));
+  if (on && live.firstChild) live.firstChild.textContent = j.say;
+  else if (!on) live.replaceChildren();
+  else live.replaceChildren(el('span', { textContent: j.say }), el('button', { textContent: 'Stop', onclick: go(() => api('stop', {})) }));
   return on;
 }
 async function draw() {
-  try { state = await api('state'); } catch (e) { page(el('h1', { textContent: 'Not connected' }), soft(e.message)); return; }
+  try { state = await api('state'); } catch (e) { down = true; document.getElementById('engines').replaceChildren(); live.classList.add('hide'); page(el('h1', { textContent: 'The app is closed' }), soft('Start Meet Teammate again on this computer. This page goes on by itself.')); return; }
+  down = false;
   const side = document.getElementById('engines');
-  side.replaceChildren(...(state.demo ? ['Demo with prepared answers'] : view === 'settings' || !isReady() ? [] : [link('Settings', show('settings'))]));
+  side.replaceChildren(...(state.demo ? ['Demo with prepared answers'] : view === 'settings' || (!isReady() && !state.meetings.length) ? [] : [link('Settings', show('settings'))]));
   main.ondragover = main.ondrop = null;
   if (view !== 'meeting') document.title = 'Meet Teammate';
-  if (view === 'meeting' && here) { try { await meeting(); } catch (e) { here = null; view = 'home'; problem = e.message; home(); } } else ({ settings, seat, telegram }[view] || home)();
+  if (view === 'meeting' && here) { try { await meeting(); } catch (e) { here = null; view = 'home'; problem = e.message; home(); } } else ({ settings, seat, telegram, ai: home }[view] || home)();
   problem = '';
   running = progress();
 }
 setInterval(async () => {
+  if (down) return void (Date.now() % 3000 < 900 && draw());
   const waiting = view === 'telegram' && state && state.hub && state.hub.telegram.set && !state.hub.telegram.paired;
   if (!running && !waiting && !(state && state.hub && (state.hub.now || view === 'seat'))) return;
   const was = JSON.stringify([state.hub && [state.hub.now, state.hub.telegram, state.hub.paired, state.hub.log.length], state.meetings.length]);
@@ -418,4 +451,6 @@ setInterval(async () => {
   if (running ? !progress() : was !== now && view !== 'meeting' && !typing) { running = false; await draw(); } else running = progress();
 }, 900);
 document.getElementById('home').onclick = show('home');
+// Coming back from the call or the editor shows what's new.
+addEventListener('focus', () => { const a = document.activeElement; if (state && !running && !editing && !(a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.value)) draw(); });
 draw();

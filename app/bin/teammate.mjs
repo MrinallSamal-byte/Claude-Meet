@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 if (Number(process.versions.node.split('.')[0]) < 20) { console.error('Meet Teammate needs Node.js 20 or newer. Get it from nodejs.org.'); process.exit(1); }
 const here = path.dirname(fileURLToPath(import.meta.url));
 const samples = path.join(here, '..', 'samples');
-const [cmd = 'open', ...rest] = process.argv.slice(2);
+const given = process.argv.slice(2);
+const [cmd, ...rest] = !given.length || (given[0].startsWith('--') && given[0] !== '--help') ? ['open', ...given] : given;
 const flag = (n) => { const i = rest.indexOf('--' + n); return i < 0 ? null : rest[i + 1] && !rest[i + 1].startsWith('--') ? rest[i + 1] : true; };
 const say = (t) => console.log(t);
 
@@ -77,7 +78,12 @@ async function open(demo) {
   }
   say(`Meet Teammate is open at ${s.url}\nKeep this window open while you use it. Press Ctrl+C to close it.`);
   show(s.url);
-  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(0));
+  // Closing the app also ends whatever it started: AI programs, tests, a browser for pictures.
+  const { stopAll } = await import('../lib/proc.mjs');
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { stopAll(); process.exit(0); });
+  process.on('exit', stopAll);
+  // One slip in one request must not end a call that's under way.
+  process.on('uncaughtException', (e) => console.error(`Something went wrong, and the app goes on: ${e.message}`));
 }
 
 const commands = {
