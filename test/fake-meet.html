@@ -1,0 +1,39 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Meet - Bakery site weekly</title>
+<style>body{margin:0;background:#202124;color:#eee;font:14px sans-serif;height:100vh;overflow:hidden}
+.tiles{position:absolute;inset:16px 360px 220px 16px;display:grid;grid-template-columns:3fr 1fr;gap:8px}
+video{width:100%;height:100%;object-fit:contain;background:#000}.tile{position:relative;background:#3c4043;overflow:hidden}.name{position:absolute;bottom:6px;left:8px}
+.caps{position:absolute;left:300px;right:376px;bottom:84px;height:120px;overflow:auto}.caps img{width:32px;height:32px;border-radius:50%}.turn{display:flex;gap:8px;margin:4px 0}
+.bar{position:absolute;bottom:16px;left:40%;display:flex;gap:8px}.side{position:absolute;right:16px;top:16px;bottom:84px;width:328px;background:#fff;color:#222;padding:12px;overflow:auto;display:none}
+textarea{width:80%}</style></head><body>
+<div class="tiles" id="tiles">
+ <div class="tile" data-participant-id="spaces/x/devices/screen" id="shareTile" hidden><video id="screen" autoplay muted playsinline></video><div class="name">Asha Rao (Presentation)</div></div>
+ <div class="tile" data-participant-id="spaces/x/devices/1" data-self-name="Jay"><video id="cam" autoplay muted playsinline></video><div class="name">Asha Rao</div></div>
+</div>
+<div id="capsHolder"></div>
+<div class="bar"><button aria-label="Turn off microphone" data-is-muted="false" id="mic"><i class="google-symbols">mic</i></button>
+<button aria-label="Turn off camera" data-is-muted="false" id="camb"><i class="google-symbols">videocam</i></button>
+<button aria-label="Turn on captions" id="cc"><i class="google-symbols">closed_caption_off</i></button>
+<button aria-label="Chat with everyone" id="chatb"><i class="google-symbols">chat</i></button>
+<button aria-label="Leave call" id="leave"><i class="google-symbols">call_end</i></button></div>
+<aside class="side" id="side" role="complementary"><div>In-call messages</div><div id="log"></div><textarea aria-label="Send a message" id="ta"></textarea><button aria-label="Send a message" id="send"><i class="google-symbols">send</i></button></aside>
+<script>
+const $=(i)=>document.getElementById(i);const M={msgs:[]};window.M=M;
+for(const b of ['mic','camb'])$(b).onclick=()=>$(b).dataset.isMuted=$(b).dataset.isMuted==='true'?'false':'true';
+const px='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="16" fill="teal"/></svg>';
+M.region=()=>document.querySelector('[role=region]');
+$('cc').onclick=()=>{if(M.region())return;const r=document.createElement('div');r.className='caps';r.setAttribute('role','region');r.setAttribute('aria-label',M.lang||'Captions');r.innerHTML='<div id="list"></div><button><i class="google-symbols">arrow_downward</i>Jump to bottom</button>';$('capsHolder').append(r);$('cc').querySelector('i').textContent='closed_caption';};
+M.say=(who,text,el)=>{const list=document.getElementById('list');if(!el){el=document.createElement('div');el.className='turn';el.innerHTML='<img><div><div><span></span></div><div class="w"></div></div>';el.querySelector('img').src=px;el.querySelector('span').textContent=who;list.append(el);while(list.children.length>5)list.firstChild.remove();}el.querySelector('.w').textContent=text;return el;};
+M.draw=()=>{const log=$('log');log.innerHTML='';if($('side').style.display!=='block')return;let g=null,last=null;M.msgs.forEach((m,i)=>{if(last!==m.who){g=document.createElement('div');g.innerHTML='<div class="h"></div><div class="ms"></div>';const h=g.querySelector('.h');if(m.who!=='me'){const n=document.createElement('div');n.textContent=m.who;h.append(n);}const t=document.createElement('div');t.textContent=m.at.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});h.append(t);log.append(g);last=m.who;}
+ const w=document.createElement('div');const d=document.createElement('div');d.dataset.messageId='spaces/abc/messages/'+i;d.innerHTML='<div class="tx"></div><button data-message-id="spaces/abc/messages/'+i+'" aria-label="Pin message"><i>keep</i></button>';
+ const tx=d.querySelector('.tx');m.text.split(/(https?:\/\/\S+)/).forEach(p=>{if(/^http/.test(p)){const a=document.createElement('a');a.href='https://www.google.com/url?q='+encodeURIComponent(p)+'&sa=D';a.textContent=p;tx.append(a);}else tx.append(p);});w.append(d);g.querySelector('.ms').append(w);});};
+M.chat=(who,text,at)=>{M.msgs.push({who,text,at:at||new Date()});M.draw();};
+$('chatb').onclick=()=>{$('side').style.display=$('side').style.display==='block'?'none':'block';M.draw();};
+$('send').onclick=()=>{const v=$('ta').value;if(v){$('ta').value='';M.chat('me',v);}};
+$('leave').onclick=()=>document.querySelector('.bar').remove();
+const cv=document.createElement('canvas');cv.width=1280;cv.height=720;const x=cv.getContext('2d');
+M.slide=(s)=>{M.cur=s;x.fillStyle='#fff';x.fillRect(0,0,1280,720);x.fillStyle='#222';x.font='48px sans-serif';x.fillText(s.title,80,140);x.fillStyle=s.button||'#2255cc';x.fillRect(80,420,240,70);x.fillStyle='#fff';x.font='28px sans-serif';x.fillText(s.label||'Order now',110,465);if(s.cursor){x.fillStyle='#000';x.fillRect(s.cursor[0],s.cursor[1],10,14);}};
+setInterval(()=>M.cur&&M.slide(M.cur),100);
+M.share=(on)=>{$('shareTile').hidden=!on;if(on&&!$('screen').srcObject){$('screen').srcObject=cv.captureStream(10);}};
+const c2=document.createElement('canvas');c2.width=320;c2.height=240;const y=c2.getContext('2d');let k=0;setInterval(()=>{y.fillStyle='hsl('+(k++*7%360)+' 50% 50%)';y.fillRect(0,0,320,240);},100);$('cam').srcObject=c2.captureStream(10);
+M.join=(id)=>{const t=document.createElement('div');t.className='tile';t.dataset.participantId='spaces/x/devices/'+id;t.innerHTML='<div class="name">Guest</div>';$('tiles').append(t);};
+</script></body></html>
