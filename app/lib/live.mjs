@@ -11,7 +11,7 @@ export const RULES = {
   hands: 3, // raised at most this often in one call
   apart: 240000, // and this far apart
   up: 240000, // a hand nobody notices goes down again
-  thinkEvery: 45000, thinkLines: 6, thinkMax: 60,
+  thinkEvery: 45000, thinkRest: 180000, thinkLines: 6, thinkMax: 100, // the gap grows while it has nothing to add
   pause: 2500, // people correct themselves first
   answers: 15,
   words: 65, // longest thing it says at once
@@ -124,7 +124,7 @@ export class Seat {
     if (this.thinking || this.saying || this.due || this.off) return;
     if (!this.pending && (this.count.hands >= this.rules.hands || now - this.lastHand < this.rules.apart)) return;
     const fresh = this.lines.slice(this.thoughtTo).filter((l) => !l.me && !l.echo);
-    if (fresh.length < this.rules.thinkLines || now - this.lastWord < this.rules.pause || now - this.lastThink < this.rules.thinkEvery || this.count.thinks >= this.rules.thinkMax) return;
+    if (fresh.length < this.rules.thinkLines || now - this.lastWord < this.rules.pause || now - this.lastThink < (this.gap || this.rules.thinkEvery) || this.count.thinks >= this.rules.thinkMax) return;
     // Small talk needs no thinking at all.
     if (!fresh.some((l) => WORK.test(l.text) || matters(l.text))) { this.thoughtTo = this.lines.length; return; }
     await this.consider(now);
@@ -134,6 +134,7 @@ export class Seat {
     this.thinking = true; this.lastThink = now; this.count.thinks++;
     const upto = this.lines.length;
     this.thoughtTo = upto;
+    this.gap = this.pending ? this.rules.thinkEvery : Math.min(this.rules.thinkRest, (this.gap || this.rules.thinkEvery) * 1.2);
     const lines = this.recent();
     const text = lines.map((l) => l.text).join(' ');
     const code = this.open ? match(this.site, text) : [];
@@ -180,7 +181,7 @@ export class Seat {
     try { p.sound = await this.speak(p.say); p.lead = await this.speak(/[\u0900-\u097f]/.test(p.say) ? `${p.topic} पर वापस आते हुए।` : `Going back to ${p.topic}.`).catch(() => null); } catch (e) { this.log('no voice: ' + e.message); p.sound = null; }
     if (this.over || this.saidBy(p.key, p.from)) return;
     const now = this.now();
-    this.count.hands++; this.lastHand = now;
+    this.gap = 0; this.count.hands++; this.lastHand = now;
     this.topics.push(p.topic);
     this.pending = { ...p, up: true, t: now, related: now, near: this.lines.length };
     this.send({ do: 'raise' });
