@@ -25,7 +25,7 @@ Anyone in the call can type “pause notes” in the chat. It then stops.
 6. Invite the teammate's address in the calendar event. Then it usually gets in without waiting. If not, somebody has to let it in.
 7. Add the meeting, press **Join now**, and talk. When its hand goes up, say “OK Nova, go ahead”.
 
-This computer has to be on and awake at the time of the call. Close the lid and it can't join.
+This computer has to be on and awake at the time of the call, with the app open. Close the lid and it can't join.
 
 The voice is your computer's own. `node app/bin/teammate.mjs voice` plays it. `node app/bin/teammate.mjs voice natural` downloads a more natural English one, about 400 MB.
 
@@ -37,6 +37,7 @@ The voice is your computer's own. `node app/bin/teammate.mjs voice` plays it. `n
 
 ## When something is off
 
+- **“The app is closed”.** The small window it runs in was closed. Start it again, and the page goes on by itself.
 - **No panel in Meet.** Reload the Meet tab. Chrome loads the helper only into tabs opened after it was added.
 - **“Captions are off”.** Switch them on in Meet. If they're showing, press “They're showing? Point to them” and click a caption.
 - **It isn't let in.** Google puts guests that it thinks are robots on a separate list, and the host has to look there. The calendar invitation avoids that.
