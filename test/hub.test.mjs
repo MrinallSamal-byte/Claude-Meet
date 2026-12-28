@@ -118,3 +118,19 @@ test('the seat after a break: a dropped connection, an app started anew, a secon
   const h2 = mk(); const d = h2.hello({ code: j.code, tab: 1, on: true, name: 'Nova (AI)' }); assert.equal(d.plan.join, true); await nap(30); assert.ok(h2.seats.get(d.seat).brain);
   await h2.told({ text: 'leave', sent: Date.now() }); assert.equal(h2.seats.get(d.seat).orders.at(-1).do, 'leave'); h2.close(); J2.removeJoin(j.id);
 });
+test('its own questions can be answered, a booking can be taken back, and a yes counts only for the last line', async () => {
+  const { Hub } = await import('../app/lib/hub.mjs'); let t = new Date(2027, 0, 4, 14).getTime(); const went = []; const said = [];
+  const h = new Hub({ jobs: { run: async () => null, busy: () => false }, uses: () => ({ sort: null }), open: (p, l) => went.push(l), now: () => t }); h.telegram.tell = async (x) => { said.push(x); return true; }; h.checked = t;
+  J.saveJoins([]); const st = J.putJoin({ name: 'Standup', link: 'meet.google.com/aaa-bbbb-ccc', profile: 'Profile 2', days: [1, 2, 3, 4, 5], time: '17:00' }); J.putJoin({ name: 'Design review', link: 'meet.google.com/ddd-eeee-fff', profile: 'Profile 2' });
+  try {
+  const chat2 = async (text, sent = t) => { await h.told({ text, sent }); return said.at(-1); }; const design = () => J.joins().find((j) => j.name === 'Design review');
+  await chat2('join design'); assert.match(await chat2('at 6'), /AM or PM/); assert.match(await chat2('pm'), /today at 6:00 PM/); assert.ok(design().once); assert.match(await chat2('cancel'), /won’t join/); assert.equal(design().once, null);
+  assert.match(await chat2('skip tomorrow'), /skip Standup tomorrow/); assert.match(await chat2('cancel'), /after all/);
+  assert.match(await chat2('skip tomorrow', t - 86400000), /skip Standup today/, 'sent yesterday, read today'); J.change(st.id, (x) => { x.skip = []; });
+  let yes = 0; h.question('Put the site online?', () => { yes++; }); h.tell('Standup is ready to review.'); await chat2('ok'); assert.equal(yes, 0); assert.match(said.at(-1), /Put the site online/); await chat2('yes'); assert.equal(yes, 1);
+  // Back to back: the second one waits until the first is over.
+  J.change(design().id, (x) => { x.once = new Date(2027, 0, 4, 17, 5).getTime(); }); t = new Date(2027, 0, 4, 17, 0, 1).getTime(); h.clockwork(); assert.equal(went.length, 1); h.armed.met = true; t = new Date(2027, 0, 4, 17, 5, 1).getTime(); h.clockwork(); assert.equal(went.length, 1); assert.match(said.at(-1), /over within ten minutes/);
+  t += 120000; h.armed = null; h.clockwork(); assert.equal(went.length, 2);
+  // Days away: everything missed in one line.
+  h.armed = null; t = new Date(2027, 0, 8, 9).getTime(); h.clockwork(); assert.match(said.at(-1), /I missed 3 meetings/); } finally { h.close(); J.saveJoins([]); }
+});

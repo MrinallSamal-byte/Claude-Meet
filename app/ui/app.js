@@ -1,5 +1,7 @@
-const key = location.hash.slice(1) || sessionStorage.getItem('key') || '';
-if (location.hash) { sessionStorage.setItem('key', key); history.replaceState(null, '', location.pathname); }
+let key = location.hash.slice(1) || sessionStorage.getItem('key') || '';
+if (location.hash) history.replaceState(null, '', location.pathname);
+if (/^t[a-f0-9]{32}$/.test(key)) key = await fetch('/ticket', { method: 'POST', body: key }).then((r) => r.json()).then((v) => v.key || '', () => '');
+sessionStorage.setItem('key', key);
 addEventListener('hashchange', () => { if (location.hash.length > 1) location.reload(); });
 const main = document.getElementById('main');
 const live = document.getElementById('live');
@@ -318,9 +320,9 @@ async function meeting() {
       r && more('docs', `Documents and diagrams${m.made.length ? ` (${m.made.length})` : ''}`, () => documents(m)),
       more('all', 'The whole meeting', () => transcript(m)),
       m.heard.length > 0 && more('names', 'Correct names', () => people(m)),
-      r && more('share', 'Share and save', () => el('div', { className: 'opts', style: 'margin-top:0' }, copy('Copy the list for the team', m.teamText), button('Save the review as a file', async () => { const x = await fetch('/api/report/' + encodeURIComponent(m.id), { headers: { 'x-teammate': key } }); save(await x.blob(), fileName(m.title) + ' review.html'); }), run && copy('Copy the branch name', run.branch), !busy && !run && button('Sort again', async () => { await api('sort', { id: m.id }); await draw(); }))),
+      r && more('share', 'Share and save', () => el('div', { className: 'opts', style: 'margin-top:0' }, copy('Copy the list for the team', m.teamText), ['Save the review', 'Save with everything said'].map((label, n) => button(label, async () => { const x = await fetch('/api/report/' + encodeURIComponent(m.id) + (n ? '/whole' : ''), { headers: { 'x-teammate': key } }); save(await x.blob(), fileName(m.title) + (n ? ' whole meeting.html' : ' review.html')); })), run && copy('Copy the branch name', run.branch), !busy && !run && button('Sort again', async () => { await api('sort', { id: m.id }); await draw(); }))),
       m.used.steps > 0 && more('use', 'Plan use', () => usage(m))),
-    el('p', { style: 'margin-top:28px' }, el('button', { className: 'link', textContent: 'Delete this meeting', onclick: async (e) => { const b = e.currentTarget; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Delete it for good, with its file in Downloads? The branch stays in your project.'; return; } try { await api('remove', { id: m.id }); here = null; view = 'home'; } catch (x) { problem = x.message; } draw(); } })));
+    el('p', { style: 'margin-top:28px' }, el('button', { className: 'link', textContent: 'Delete this meeting', onclick: async (e) => { const b = e.currentTarget; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Delete it for good, with its file in Downloads? The branch stays in your project, and the Chrome helper keeps its own copy until you delete it there.'; return; } try { await api('remove', { id: m.id }); here = null; view = 'home'; } catch (x) { problem = x.message; } draw(); } })));
 }
 
 // ---- settings ---------------------------------------------------------------------------
@@ -381,20 +383,21 @@ function seat() {
       more('seatset', 'Its profile and code', () => [soft(`Chrome profile: ${(h.profiles.find((p) => p.dir === s.seatProfile) || {}).name || s.seatProfile}. The notice names ${s.owner}.`), el('div', { className: 'code' }, el('code', { textContent: h.code }), copy('Copy', h.code)), el('div', { className: 'opts' }, button('Choose another profile', () => set({ seatProfile: '' })), button('Change your name', () => set({ owner: '' })), button('Make a new code', async () => { await api('newkey', {}); await draw(); }))])));
 }
 
+const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 function form() {
   const j = editing;
   const days = new Set(j.days);
-  const f = { name: input('Name', { value: j.name, placeholder: 'Weekly standup' }), link: input('Meet link', { value: j.link, placeholder: 'https://meet.google.com/abc-defg-hij' }), time: input('Time', { value: j.time || (j.once ? new Date(j.once).toTimeString().slice(0, 5) : ''), type: 'time' }), project: input('Project folder', { value: j.project, list: 'known' }) };
+  const f = { name: input('Name', { value: j.name, placeholder: 'Weekly standup' }), link: input('Meet link', { value: j.link, placeholder: 'https://meet.google.com/abc-defg-hij' }), time: input('Time', { value: j.time || (j.once ? new Date(j.once).toTimeString().slice(0, 5) : ''), type: 'time' }), project: input('Project folder', { value: j.project, list: 'known' }), date: input('Or once, on', { value: iso(new Date(j.once || Date.now())), type: 'date' }) };
   const val = (x) => f[x].querySelector('input').value.trim();
   const box = (label, note, key2) => el('label', { className: 'choice' }, el('input', { type: 'checkbox', checked: j[key2], onchange: (e) => { j[key2] = e.target.checked; if (key2 === 'team') { for (const k of ['name', 'link', 'project']) j[k] = val(k); j.time = val('time'); j.days = [...days]; draw(); } } }), el('span', {}, label, ' ', text('span', 'soft', note)));
   page(link('Back', async () => { editing = null; await draw(); }), el('h1', { textContent: j.id ? j.name : 'Add a meeting', style: 'margin-top:14px' }), problem && text('div', 'note', problem),
     f.name, f.link, f.time,
-    el('div', { className: 'opts', role: 'group', 'aria-label': 'Days' }, [1, 2, 3, 4, 5, 6, 0].map((d) => el('button', { textContent: DAYS[d], 'aria-pressed': String(days.has(d)), onclick: (e) => { days.has(d) ? days.delete(d) : days.add(d); e.currentTarget.setAttribute('aria-pressed', String(days.has(d))); } }))),
-    soft('With no day chosen, it joins once.'),
+    el('div', { className: 'opts', role: 'group', 'aria-label': 'Days' }, [1, 2, 3, 4, 5, 6, 0].map((d) => el('button', { textContent: DAYS[d], 'aria-pressed': String(days.has(d)), onclick: (e) => { days.has(d) ? days.delete(d) : days.add(d); e.currentTarget.setAttribute('aria-pressed', String(days.has(d))); document.getElementById('once').classList.toggle('hide', days.size > 0); } }))),
+    el('div', { className: days.size ? 'hide' : '', id: 'once' }, f.date),
     f.project, el('datalist', { id: 'known' }, state.settings.projects.map((k) => el('option', { value: k }))),
     box('Only my team is in this call', 'then it may speak about the code and earlier decisions', 'team'),
     j.team && box('Build the agreed changes right after the call', 'on a separate branch', 'build'),
-    el('div', { className: 'acts' }, button('Save', async () => { const t = val('time'); const d = new Date(); if (t) { const [h, n] = t.split(':').map(Number); d.setHours(h, n, 0, 0); if (d <= new Date()) d.setDate(d.getDate() + 1); } Object.assign(j, { name: val('name'), link: val('link'), time: days.size ? t : '', once: t && !days.size ? d.getTime() : null, project: val('project'), days: [...days] }); await api('join', { ...j, profile: state.settings.seatProfile }); editing = null; await draw(); }, { className: 'main' }), j.id && button('Remove', async () => { await api('unjoin', { id: j.id }); editing = null; await draw(); })));
+    el('div', { className: 'acts' }, button('Save', async () => { const t = val('time'); const d = new Date(); if (t) { const [y, mo, dd] = (val('date') || iso(d)).split('-').map(Number); const [h, n] = t.split(':').map(Number); d.setFullYear(y, mo - 1, dd); d.setHours(h, n, 0, 0); if (!days.size && d <= new Date()) throw new Error('That time has passed already.'); } Object.assign(j, { name: val('name'), link: val('link'), time: days.size ? t : '', once: t && !days.size ? d.getTime() : null, project: val('project'), days: [...days] }); await api('join', { ...j, profile: state.settings.seatProfile }); editing = null; await draw(); }, { className: 'main' }), j.id && button('Remove', async () => { await api('unjoin', { id: j.id }); editing = null; await draw(); })));
 }
 
 function telegram() {

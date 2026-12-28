@@ -36,6 +36,8 @@ function downloads() {
 
 export async function serve({ port = 0, demo = null, hub: set = {} } = {}) {
   const token = crypto.randomBytes(24).toString('hex');
+  const tickets = new Map();
+  const ticket = () => { const t = 't' + crypto.randomBytes(16).toString('hex'); tickets.set(t, Date.now()); return t; };
   let engines = [];
   let git = true;
   const refresh = async () => { git = demo ? true : await gitReady(); await ready(); };
@@ -157,6 +159,7 @@ export async function serve({ port = 0, demo = null, hub: set = {} } = {}) {
       return {};
     },
     settings: (s) => { const keep = {}; if (['claude', 'antigravity'].includes(s.engine)) keep.engine = s.engine; if (['claude', 'antigravity', null].includes(s.auditor)) keep.auditor = s.auditor; if (typeof s.secondLook === 'boolean') keep.secondLook = s.secondLook; if (Array.isArray(s.terms)) keep.terms = s.terms.map((d) => String(d).replace(/[\r\n<>]/g, ' ').trim().slice(0, 60)).filter(Boolean).slice(0, 80); if (typeof s.helper === 'boolean') keep.helper = s.helper; if (typeof s.owner === 'string') keep.owner = s.owner.replace(/[\r\n<>]/g, ' ').trim().slice(0, 60); if (typeof s.seatProfile === 'string') keep.seatProfile = s.seatProfile.slice(0, 80); if (typeof s.voice === 'string') keep.voice = s.voice.slice(0, 80); if (s.publishes && typeof s.publishes === 'object') keep.publishes = Object.fromEntries(Object.entries(s.publishes).filter(([, v]) => typeof v === 'boolean').slice(0, 50)); W.saveSettings(keep); return {}; },
+    ticket: () => ({ ticket: ticket() }),
     recheck: async () => { await refresh(); return {}; },
   };
   const free = (id) => { if (job && !job.done && job.meeting === id) throw new Error('Wait until the current step is done.'); };
@@ -179,6 +182,12 @@ export async function serve({ port = 0, demo = null, hub: set = {} } = {}) {
         for await (const c of req) { size += c.length; if (size > (what === 'meeting' ? 320e6 : 2e6)) return send(413, {}); parts.push(c); }
         return send(200, (await hub[what](JSON.parse(Buffer.concat(parts).toString('utf8') || '{}'))) || {});
       }
+      if (url.pathname === '/ticket' && req.method === 'POST') {
+        // The address handed to the browser works once, so it's worth nothing to whoever reads it later.
+        const parts = []; for await (const c of req) { if (parts.length > 4) break; parts.push(c); }
+        const at = tickets.get(Buffer.concat(parts).toString('utf8').slice(0, 100)); tickets.clear();
+        return at && Date.now() - at < 120000 ? send(200, { key: token }) : send(401, {});
+      }
       if (!url.pathname.startsWith('/api/')) {
         const name = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
         if (!['index.html', 'app.css', 'app.js', 'icon.png'].includes(name)) return send(404, 'Not found', 'text/plain');
@@ -193,7 +202,7 @@ export async function serve({ port = 0, demo = null, hub: set = {} } = {}) {
         if (what === 'meeting') return send(200, view(get(id)));
         if (what === 'picture') { const p = get(id).timeline.pictures[extra]; return p ? send(200, Buffer.from(p.base64, 'base64'), 'image/' + p.type) : send(404, {}); }
         if (what === 'shot') { const f = path.join(get(id).file('shots'), path.basename(extra || '')); return /^\d+-(before|after)\.png$/.test(extra || '') && fs.existsSync(f) ? send(200, fs.readFileSync(f), 'image/png') : send(404, {}); }
-        if (what === 'report') return send(200, html(get(id)), 'text/html; charset=utf-8');
+        if (what === 'report') return send(200, html(get(id), { whole: extra === 'whole' }), 'text/html; charset=utf-8');
         return send(404, { error: 'Not found.' });
       }
       if (req.method !== 'POST' || !Object.hasOwn(post, what)) return send(404, { error: 'Not found.' });
@@ -208,5 +217,5 @@ export async function serve({ port = 0, demo = null, hub: set = {} } = {}) {
   });
   await new Promise((ok, no) => { server.once('error', no); server.listen(port, '127.0.0.1', ok); });
   if (hub) hub.port = server.address().port;
-  return { server, token, hub, url: `http://127.0.0.1:${server.address().port}/#${token}` };
+  return { server, token, hub, ticket, url: `http://127.0.0.1:${server.address().port}/#${token}` };
 }

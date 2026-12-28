@@ -68,7 +68,7 @@ app.whenReady().then(async () => {
     await js(`(()=>{const i=[...document.querySelectorAll('input')].find(x=>/Ask your/.test(x.getAttribute('aria-label')));i.value='What did we decide about the sourdough price?'})()`);
     await js(`[...document.querySelectorAll('button')].find(b=>b.textContent==='Ask').click()`); ok('answers a question with quotes', await until(/The sourdough loaf is ₹279[\s\S]*I can live with 279[\s\S]*What this replaced/), await text());
     await shot('7-ask');
-    const res = await js(`fetch('/api/report/sample-bakery-weekly',{headers:{'x-teammate':sessionStorage.getItem('key')}}).then(r=>r.text())`);
+    const res = await js(`fetch('/api/report/sample-bakery-weekly/whole',{headers:{'x-teammate':sessionStorage.getItem('key')}}).then(r=>r.text())`);
     fs.writeFileSync(path.join(out, 'review.html'), res);
     ok('the saved review holds quotes, the branch and every word', /Baked before sunrise/.test(res) && /meeting\/2026-12-21/.test(res) && /Everything that was said/.test(res));
     const port = new URL(url).port;

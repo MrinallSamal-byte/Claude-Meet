@@ -24,9 +24,9 @@ test('commands', () => {
   const is = (s, want) => { const u = understand(s, now); for (const [k, v] of Object.entries(want)) assert.deepEqual(u[k], v, `${s}: ${k} is ${JSON.stringify(u[k])}`); };
   is('join my 5 PM standup', { do: 'join', name: 'standup' }); is('Join standup at 5 pm', { do: 'join', name: 'standup' }); is('join now', { do: 'join', now: true, name: '' }); is('Join the design review now please', { do: 'join', name: 'design review', now: true });
   is('join https://meet.google.com/abc-defg-hij at 17:00', { do: 'join', name: '' }); assert.equal(understand('https://meet.google.com/abc-defg-hij', now).link.code, 'abc-defg-hij');
-  is('skip today', { do: 'skip', name: '', day: 0 }); is('skip standup tomorrow', { do: 'skip', name: 'standup', day: 1 }); is('don’t join today', { do: 'skip' }); is('leave', { do: 'leave' }); is('leave the call', { do: 'leave' }); is('status', { do: 'status' });
+  is('skip today', { do: 'skip', name: '', on: on(28, 0) }); is('skip standup tomorrow', { do: 'skip', name: 'standup', on: on(29, 0) }); is('don’t join today', { do: 'skip' }); is('leave', { do: 'leave' }); is('leave the call', { do: 'leave' }); is('status', { do: 'status' });
   is('merge it', { do: 'merge', name: '' }); is('Merge it into main', { do: 'merge', name: '' }); is('merge the bakery changes', { do: 'merge', name: 'bakery' }); is('ok merge it now', { do: 'merge', name: '' }); is('don’t merge it', { do: 'nomerge' }); is('do not merge yet', { do: 'nomerge' }); is('undo the merge', { do: 'unmerge', name: '' });
-  is('yes', { do: 'yes' }); is('No', { do: 'no' }); is('2', { do: 'pick', n: 2 }); is('/start 123456', { do: 'start', code: '123456' }); is('hello there', { do: 'unknown' }); is('did you merge?', { do: 'unknown' }); is('pm', { do: 'half', pm: true });
+  is('yes', { do: 'yes' }); is('No', { do: 'no' }); is('2', { do: 'pick', n: 2 }); is('/start 123456', { do: 'start', code: '123456' }); is('hello there', { do: 'unknown' }); is('did you merge?', { do: 'nomerge' }); is('pm', { do: 'half', pm: true });
 });
 test('only real Meet links', () => {
   for (const bad of ['https://meet.google.com.evil.example/abc-defg-hij', 'https://evil.example/?u=meet.google.com', 'https://meet.google.com/landing', 'https://zoom.us/j/1', 'https://meet.google.com/abc-defg-hijk']) assert.equal(meetLink(bad), null, bad);
@@ -41,4 +41,22 @@ test('saved meetings: on time, a little late, missed while asleep, once only, sk
   J.change(j.id, (x) => { x.skip = [J.dayOf(on(31, 12))]; }); assert.equal(J.due(on(31, 17), on(31, 16)).join.length, 0);
   J.change(j.id, (x) => { x.once = on(31, 19); }); assert.equal(J.due(on(31, 19), on(31, 18)).join.length, 1); assert.equal(J.joins()[0].once, null);
   assert.equal(J.byName('standup').length, 1); assert.equal(J.byName('design').length, 0); assert.throws(() => J.putJoin({ link: 'https://zoom.us/x' }), /isn’t a Meet link/);
+});
+const NAMES = ['Daily standup', 'Design review'];
+const U = (s) => understand(s, now, NAMES);
+const LINK = 'https://meet.google.com/xyz-abcd-efg';
+test('days said in other ways, and those it has to ask about', () => {
+  for (const [s, t] of [['join design day after tomorrow at 5 pm', on(30, 17)], ['join design parso 5 pm', on(30, 17)], ['join design on 5 jan at 5 pm', on(36, 17)], ['join design January 11 at 5 pm', on(42, 17)], ['join design next monday at 5 pm', on(35, 17)], ['join design aaj raat 12 baje', on(29, 0)], ['join design from 5 to 6 pm', on(28, 17)], ['join design at quarter to 6 pm', on(28, 17, 45)], ['join design at 1700', on(28, 17)], ['join design after 10 min', now + 6e5], [`Client call\nTuesday, December 29⋅11:00am – 12:00pm\nVideo call link: ${LINK}`, on(29, 11)]]) { const u = U(s); assert.equal(u.do, 'join', s); assert.equal(u.when.t, t, s); }
+  for (const s of ['join design at 5pm EST', 'join design every 2 weeks on monday at 5 pm', 'join design every day except friday at 9 am', 'join design on 5/1 at 5 pm', 'join design next week at 5 pm', 'join design tmrw 10', `join ${LINK} at 5 pm\nand design at 6 pm`]) assert.ok(U(s).when.ask, s);
+});
+test('saved names win over days, times and commands, and filler words don’t matter', () => {
+  for (const s of ['jion standup now', 'Join standup rn', 'abhi standup join karo', 'can you please join the standup now']) { const u = U(s); assert.deepEqual([u.do, u.name, u.now], ['join', 'Daily standup', true], s); }
+  for (const n of ['Friday demo', '5 PM club', 'Merge review', 'Status', 'C++ sync', 'स्टैंडअप']) { const u = understand(`join ${n} now`, now, [n, 'Other']); assert.deepEqual([u.do, u.name, u.when], ['join', n, null], n); }
+  assert.equal(U('join standup & design now').do, 'onething'); assert.equal(U('cancel standup').do, 'skip'); assert.equal(U('skip kal ka standup').on, on(29, 0)); assert.equal(U('skip friday').on, on(32, 0));
+  const u = U(`Design sync ${LINK} at 6 pm`); assert.equal(u.name, 'Design sync', 'a new link is a new meeting');
+});
+test('only a clear order merges', () => {
+  for (const s of ['merge it pls', 'plz merge it', 'merge kar do', 'all verified, merge it', 'merge it in the main rbanch', 'mrege it', 'yes merge it']) assert.deepEqual([U(s).do, U(s).name], ['merge', ''], s);
+  for (const s of ['did you merge it?', 'when will you merge it?', 'should i merge it?', 'i will merge it myself', 'wait before you merge it', 'merge mat karo', 'dont merge', 'merge it at 6 pm', 'merge it tomorrow', 'merge it after the call', 'leave and merge it']) assert.ok(['nomerge', 'mergelater', 'onething'].includes(U(s).do), s);
+  assert.equal(understand(LINK, now).now, false, 'a link alone asks when'); assert.equal(understand('join ' + LINK, now).now, true);
 });

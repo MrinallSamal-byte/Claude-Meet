@@ -58,7 +58,8 @@ export class Telegram {
           // Written down first: a message that makes the app stop is never handled again.
           const s = load(); if (u.update_id < (s.offset || 0)) continue;
           s.offset = u.update_id + 1; store(s);
-          try { await this.take(u.message); } catch (e) { console.error('Telegram message:', e.message); }
+          // Not waited for: "leave" must get through while a merge is being tested.
+          this.take(u.message).catch((e) => console.error('Telegram message:', e.message));
         }
       } catch (e) {
         if (!this.running || this.stopper !== mine) return;
@@ -72,7 +73,7 @@ export class Telegram {
   async take(m) {
     if (!m || !m.chat || !m.from || m.from.is_bot) return;
     const s = load();
-    const text = typeof m.text === 'string' ? m.text.slice(0, 2000) : '';
+    const text = String(m.text || m.caption || '').slice(0, 2000);
     // One private chat only. Groups, channels and strangers get no answer at all.
     if (m.chat.type !== 'private') return;
     if (!s.chat) {
@@ -88,10 +89,13 @@ export class Telegram {
     await this.onMessage({ text, passed, late: this.now() - m.date * 1000 > OLD, sent: m.date * 1000 });
   }
 
-  // Short status lines. If Telegram can't be reached they're dropped, never piled up.
+  // Short status lines. Tried a few times, then dropped, never piled up.
   async tell(text) {
     const s = load();
     if (!s.token || !s.chat) return false;
-    try { await this.call('sendMessage', { chat_id: s.chat, text: String(text).slice(0, 1500), link_preview_options: { is_disabled: true } }); return true; } catch { return false; }
+    for (let i = 0; i < 4; i++) {
+      try { await this.call('sendMessage', { chat_id: s.chat, text: String(text).slice(0, 1500), link_preview_options: { is_disabled: true } }); return true; } catch (e) { if (!this.running || !['network', 'slow'].includes(e.kind) || (e.wait || 0) > 60) return false; await new Promise((r) => setTimeout(r, e.wait ? e.wait * 1000 : 1500 * 2 ** i).unref()); }
+    }
+    return false;
   }
 }

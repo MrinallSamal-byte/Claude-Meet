@@ -67,7 +67,12 @@ async function open(demo) {
   try { s = await serve({ port: wish, demo: engine }); } catch (e) {
     if (e.code !== 'EADDRINUSE' || flag('port')) throw e.code === 'EADDRINUSE' ? new Error('This port is in use by another program.') : e;
     const url = await running(mark, wish);
-    if (url) { say('Meet Teammate is already open.'); return show(url); }
+    if (url) {
+      say('Meet Teammate is already open.');
+      const u = new URL(url);
+      const r = await fetch(u.origin + '/api/ticket', { method: 'POST', headers: { 'x-teammate': u.hash.slice(1) }, body: '{}' });
+      return show(`${u.origin}/#${(await r.json()).ticket}`);
+    }
     s = await serve({ port: 0, demo: engine });
     if (settings().seatProfile) say('Another program uses the app’s usual port. Pair the teammate’s Chrome profile again with the new code in Settings.');
   }
@@ -77,7 +82,7 @@ async function open(demo) {
     process.on('exit', () => { try { if (JSON.parse(fs.readFileSync(mark, 'utf8')).url === s.url) fs.rmSync(mark); } catch {} });
   }
   say(`Meet Teammate is open at ${s.url}\nKeep this window open while you use it. Press Ctrl+C to close it.`);
-  show(s.url);
+  show(`${new URL(s.url).origin}/#${s.ticket()}`);
   // Closing the app also ends whatever it started: AI programs, tests, a browser for pictures.
   const { stopAll } = await import('../lib/proc.mjs');
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { stopAll(); process.exit(0); });
