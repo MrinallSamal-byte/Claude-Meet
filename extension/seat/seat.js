@@ -11,7 +11,9 @@
     let live = false; // the app answers
     let plan = null; // what the app wants for this call
     let pressed = 0; let joined = 0; let told = 0; let since = Date.now(); let alone = 0; let speaking = null; let hand = null; let mine = false; let done = false; let company = false; let out = 0;
-    const seen = new Map(); const chats = new Set();
+    // Meet redraws its captions now and then. The tracker knows an old turn when it comes back,
+    // so an invitation is never heard twice.
+    const turns = new MT.captions.CaptionTracker('k'); const sent = new Map(); const chats = new Set(); let opened = 0;
 
     const send = (m) => { try { port && port.postMessage(m); } catch {} };
     function connect() {
@@ -58,8 +60,8 @@
     function hear() {
       if (!live || !joined || recorder.state !== 'on') return;
       const news = [];
-      for (const r of page.captions().rows) { const who = r.speaker === 'You' ? '' : r.speaker; if (recorder.omit.has(r.speaker) || seen.get(r.key) === r.text) continue; seen.set(r.key, r.text); news.push({ key: String(r.key), speaker: who, text: r.text.slice(-1500) }); }
-      if (seen.size > 400) for (const k of [...seen.keys()].slice(0, 200)) seen.delete(k);
+      for (const b of turns.update(page.captions().rows.filter((r) => !recorder.omit.has(r.speaker)), Date.now())) { const from = Math.max(0, b.text.length - 1500); news.push({ key: b.id, speaker: b.speaker === 'You' ? '' : b.speaker, text: b.text.slice(from), from, had: sent.get(b.id) || 0 }); sent.set(b.id, b.text.length); }
+      if (sent.size > 400) for (const k of [...sent.keys()].slice(0, 200)) sent.delete(k);
       for (const m of page.chat(Date.now()).messages) { if (chats.has(m.id)) continue; chats.add(m.id); if (told && m.speaker !== 'You') news.push({ chat: true, speaker: m.speaker, text: m.text.slice(0, 1500) }); }
       if (news.length) send({ words: news });
     }
@@ -69,7 +71,7 @@
       for (let i = 0; i < 3; i++) {
         page.turnCaptionsOn();
         if (await page.sendChat(plan.notice)) {
-          for (const r of page.captions().rows) seen.set(r.key, r.text);
+          turns.skip(page.captions().rows, Date.now());
           for (const m of page.chat(Date.now()).messages) chats.add(m.id);
           await recorder.start({ how: 'chat', text: plan.notice }, page.selfName() || plan.name);
           told = Date.now(); send({ status: 'listening', name: page.selfName() }); return panel.draw();
@@ -93,13 +95,15 @@
           send({ status: 'joined' });
         }
         // After a reload the recorder goes on by itself, and everyone was told already.
-        if (plan.join && !told && t - joined > 2500) { if (recorder.state !== 'idle') { told = t; send({ status: 'listening', name: page.selfName() }); } else announce(); }
+        if (plan.join && !told && t - joined > 2500) { if (recorder.state !== 'idle') { told = t; turns.skip(page.captions().rows, t); send({ status: 'listening', name: page.selfName() }); } else announce(); }
         // Meet's own "somebody is here" list. When everyone has gone, it goes too.
         const n = page.people().size;
         if (n > 1) { alone = 0; company = true; } else if (!alone) alone = t;
         if (plan.join && told > 0 && alone && t - alone > (company ? LIMIT.alone : LIMIT.first)) { alone = 0; return leave(true, company ? 'empty' : 'never-came'); }
         const up = page.handUp();
         if (up !== null) send({ state: { hand: up, people: page.names() } });
+        // “Pause notes” is typed in the chat, so the chat stays open.
+        if (told > 0 && recorder.state === 'on' && !recorder.seen.chat && t - Math.max(told, opened) > 6000) { opened = t; page.openChat(); }
         // A host who mutes it wants it quiet.
         if (speaking && told > 0 && page.micOn() === false) { toPage({ do: 'hush' }); }
         return;

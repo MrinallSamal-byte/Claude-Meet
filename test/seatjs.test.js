@@ -4,14 +4,15 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const { CaptionTracker } = require('../extension/lib/captions.js');
 const src = fs.readFileSync(path.join(__dirname, '../extension/seat/seat.js'), 'utf8');
 
 function world({ answers = true, people = ['me', 'asha'] } = {}) {
   let now = 1e12; const timers = []; const out = []; const ports = []; const ev = {};
-  const w = { inCall: true, people, mic: false, out, ports, rec: { state: 'idle', omit: new Set(), start: async () => { w.rec.state = 'on'; }, finish: async () => { w.rec.state = 'idle'; out.push({ finished: true }); } } };
-  const page = { meeting: () => ({ code: 'abc-defg-hij' }), inCall: () => w.inCall, liveDevices: () => [], selfName: () => 'Nova (AI)', people: () => new Set(w.people), names: () => ['Asha'], handUp: () => false, hand: () => true, captions: () => ({ rows: [] }), chat: () => ({ messages: [] }), turnCaptionsOn() {}, sendChat: async () => true, mic: async (on) => { w.mic = on; return true; }, micOn: () => w.mic, lobby: () => ({}), leaveCall() { w.inCall = false; out.push({ left: true }); }, cancelAsk() {} };
+  const w = { inCall: true, people, mic: false, out, ports, rec: { state: 'idle', omit: new Set(), seen: { chat: true }, start: async () => { w.rec.state = 'on'; }, finish: async () => { w.rec.state = 'idle'; out.push({ finished: true }); } } };
+  const page = { meeting: () => ({ code: 'abc-defg-hij' }), inCall: () => w.inCall, liveDevices: () => [], selfName: () => 'Nova (AI)', people: () => new Set(w.people), names: () => ['Asha'], handUp: () => false, hand: () => true, captions: () => ({ rows: w.rows || [] }), chat: () => ({ messages: [] }), turnCaptionsOn() {}, sendChat: async () => true, mic: async (on) => { w.mic = on; return true; }, micOn: () => w.mic, lobby: () => ({}), leaveCall() { w.inCall = false; out.push({ left: true }); }, cancelAsk() {} };
   const g = {
-    MT: { page }, CustomEvent: class { constructor(t, o) { this.type = t; this.detail = o.detail; } }, MutationObserver: class { observe() {} },
+    MT: { page, captions: { CaptionTracker } }, CustomEvent: class { constructor(t, o) { this.type = t; this.detail = o.detail; } }, MutationObserver: class { observe() {} },
     document: { documentElement: {}, addEventListener: (k, f) => (ev[k] = f), dispatchEvent: (e) => { const m = JSON.parse(e.detail); if (e.type === 'mt-seat-in' && answers && m.do === 'say') ev['mt-seat-out']({ detail: JSON.stringify({ id: m.id, what: 'got' }) }); } },
     chrome: { runtime: { connect: () => { const p = { postMessage: (m) => out.push(m), onMessage: { addListener: (f) => (p.m = f) }, onDisconnect: { addListener: (f) => (p.gone = f) } }; ports.push(p); return p; } } },
     setInterval: (f, ms) => timers.push({ f, ms, next: now + ms }), setTimeout: (f, ms) => timers.push({ f, ms: 0, next: now + ms }), Date: class extends Date { static now() { return now; } },
@@ -39,4 +40,10 @@ test('first in the room it waits a quarter of an hour, and three minutes once pe
 test('a dropped connection of a few seconds isn’t the end, and the end closes the record', async () => {
   const w = world(); w.plan(); await w.go(8000); w.inCall = false; await w.go(10000); w.inCall = true; await w.go(5000); assert.ok(!w.said('status').includes('gone'));
   w.inCall = false; await w.go(23000); assert.equal(w.said('status').at(-1), 'gone'); assert.equal(w.said('finished').length, 1);
+});
+test('captions drawn again don’t repeat an old invitation, and a reload starts after what’s on the page', async () => {
+  const w = world(); w.plan(); w.rows = [{ key: 1, speaker: 'Asha', text: 'Before anybody was told.' }]; await w.go(6000);
+  w.rows = [{ key: 1, speaker: 'Asha', text: 'Before anybody was told.' }, { key: 2, speaker: 'Ravi', text: 'Nova, go ahead please now.' }]; await w.go(600);
+  w.rows = [{ key: 11, speaker: 'Asha', text: 'Before anybody was told.' }, { key: 12, speaker: 'Ravi', text: 'Nova, go ahead please now.' }]; await w.go(600);
+  assert.deepEqual(w.said('words').flat().map((x) => x.text), ['Nova, go ahead please now.']);
 });

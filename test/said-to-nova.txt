@@ -1,0 +1,251 @@
+Nova, you wanted to say something?|a|a
+Yes Nova, please.|a|n
+Nova, go for it.|g|g
+Okay, Nova has her hand up. Nova?|g|a
+I see Nova's hand is up, go ahead.|g|g
+Nova has a hand up, what is it?|g|a
+Hey Nova what's up?|g|a
+Nova, what's on your mind?|a|a
+Nova, did you want to add anything?|a|a
+Nova, did you have something?|a|a
+Nova, you had something to say?|a|a
+Nova, you there?|a|a
+Nova, can you hear us?|a|a
+Let's hear what Nova has to say.|g|g
+Nova, the floor is yours.|g|g
+Let me bring in Nova here.|n|n
+Sorry Nova, go ahead.|g|g
+Sorry Nova, you were saying?|a|a
+Nova, continue.|g|a
+Nova, carry on.|g|a
+Nova, please continue.|g|a
+Nova, you can go now.|g|g
+Nova, you're up.|g|g
+Nova you were saying something.|a|a
+Alright, let's give Nova a chance to speak.|g|g
+Nova, what's your take on this?|a|a
+Nova, does this make sense to you?|a|a
+Nova, do you agree?|a|a
+Nova, is that right?|a|a
+Nova, any concerns from your side?|a|a
+Any concerns from your side, Nova?|a|a
+What about you, Nova?|a|a
+Do you see any problem with this, Nova?|a|a
+Does that break anything, Nova?|a|a
+Is that possible, Nova?|a|a
+Nova, is there anything that breaks if we do this?|a|a
+Nova, how many pages have this footer?|q|q
+Nova, where is the discount text coming from?|q|q
+Nova, what was the price we agreed on in the last call?|q|q
+Nova could you tell us which file has the login form|q|q
+Can Nova tell us which file has the login form?|a|a
+Nova, quick question, is the banner on the home page only?|q|q
+One question for Nova. Which page has the phone number?|a|a
+So Nova, tell me, how hard is it to change the font everywhere?|q|q
+Nova, will this change affect mobile?|q|q
+Nova, should we use the same colour on the contact page?|q|q
+Nova, are we using the same header everywhere?|q|q
+Nova, who changed the footer last time?|q|q
+Um, Nova, how long would it take to build this?|q|q
+Umm so Nova, uh, what do you think?|a|a
+Hmm, Nova, any idea why the form fails?|a|a
+Nova, any idea?|a|a
+Nova, thoughts?|a|a
+Thoughts, Nova?|a|a
+Nova, your view please.|a|a
+What does Nova think?|a|a
+Let's ask Nova. Which page is it on?|a|a
+Nova batao kya karna chahiye|a|a
+Nova, kuch kehna hai?|a|a
+Nova aap kuch bol rahe the?|a|a
+Haan Nova, bolo bolo.|g|g
+Nova, yeh kaunse page pe hai?|q|q
+Nova yeh change kitna time lega?|q|q
+Nova, kya lagta hai aapko?|a|a
+Nova ko kuch bolna hai, haan bolo.|g|g
+Nova suno, yeh button kahan hai?|q|q
+Nova, isme kya problem hai?|q|q
+नोवा, यह बटन कहाँ है?|q|q
+नोवा आप कुछ कहना चाहते हैं?|a|a
+Okay so before we close, Nova, anything from you?|a|a
+Anything from your side, Nova?|a|a
+Anything else, Nova?|a|a
+Nova, anything else?|a|a
+AI, what do you think?|a|a
+Let the AI speak.|g|g
+Our AI friend has raised a hand. Go ahead please.|g|a
+I think our AI wants to say something. Yes?|a|a
+What does the AI say?|a|a
+Teammate, go ahead.|n|n
+Nova, just a second, let me finish this point.|w|w
+Nova, hold that thought.|w|w
+Hold that thought, Nova.|w|w
+Nova, we'll come to you in a minute.|w|w
+We'll come to you, Nova, after Ravi is done.|w|w
+Nova, give us a minute.|w|w
+Give me a minute, Nova.|w|w
+Let Ravi finish first, Nova.|w|w
+Nova, I'll come back to you.|w|w
+Nova, wait, Ravi go ahead.|w|w
+Nova ek second ruko, pehle Ravi bolega.|w|w
+Nova, not needed right now.|w|w
+We don't need Nova for this.|n|n
+Nova already told us that.|n|n
+Nova will send the notes after the call.|n|n
+Nova is taking notes, right?|n|n
+Is Nova recording this?|n|n
+Is Nova still in the call?|n|n
+Who added Nova?|n|n
+Can everyone see Nova's notice in the chat?|n|n
+Asha, can you ask Nova later?|n|n
+Ravi, what did Nova say?|n|n
+What did Nova say?|n|n
+I missed what Nova said.|n|n
+I agree with Nova.|n|n
+Nova is right, it's on two pages.|n|n
+Nova was right about the price.|n|n
+As Nova said, the header is shared.|n|n
+Okay, thanks Nova. So Ravi, what do you think?|n|n
+Thank you, Nova. Next topic, the logo.|n|n
+Thanks Nova, that helps.|n|n
+Nova, thank you.|n|n
+Thanks Nova. What do we do about the logo then?|n|n
+Good point, Nova. So should we change both?|n|n
+Good catch Nova. Let's change both pages.|n|n
+Nova, please note that the price is 499.|n|n
+Nova, note this down, footer says open till nine.|n|n
+Nova, make the button green please.|n|n
+Nova, add that to the list.|n|n
+Nova can build that after the call.|n|n
+Nova should change the button to green.|n|n
+Nova will need the new logo file from Meera.|n|n
+Nova has to know the exact price.|n|n
+Let's tell Nova to change the price.|n|n
+Does Nova know about the old site?|n|n
+Do you think Nova can handle that?|n|n
+Would Nova understand what we mean?|n|n
+Is Nova going to do the footer too?|n|n
+Should Nova do the footer or should you?|n|n
+How does Nova know which page?|n|n
+When will Nova build it?|n|n
+Have you tried talking to Nova?|n|n
+My sister's dog is called Nova.|n|n
+Did you see the Chevrolet Nova?|n|n
+The Nova theme is what we use on the site.|n|n
+We should rename the page to Nova Bakery.|n|n
+The product is called Nova, what do you think?|n|n
+We call it Nova. Go ahead and add it to the menu.|n|n
+Asha, you go ahead, Nova can wait.|n|n
+Go ahead Ravi, then Nova.|n|n
+Ravi, go ahead. Nova, you're next.|w|w
+Meera, go ahead, and then we'll hear from Nova.|n|n
+First Ravi, then Nova, go ahead Ravi.|n|n
+Let's not ask Nova now.|n|n
+Nova ne bola tha ki do page pe hai.|n|n
+Nova se baad mein puchte hain.|n|n
+Nova ko bata do ki price change karna hai.|n|n
+Nova sab note kar raha hai na?|n|n
+Kya Nova sun raha hai?|n|n
+नोवा ने सही कहा था।|n|n
+No, but over the weekend we can test it.|n|n
+Nova Scotia is one of the delivery areas.|n|n
+So no one, uh, go ahead.|n|n
+AI features are popular, what do you think, Ravi?|n|n
+The AI will do that, go ahead Asha.|n|n
+Can AI write the product texts?|n|n
+AI generated images, go on, show them.|n|n
+Great, Nova, what do you think?|a|a
+Cool. Nova, go ahead.|g|g
+Perfect, Nova, go ahead.|g|g
+Actually, Nova, which page has that text?|q|q
+Anyway, Nova, go ahead.|g|g
+Listen, Nova, where is the footer?|q|q
+Hmm, Nova, go ahead.|g|g
+Oh, Nova, you have your hand up.|g|g
+Guys, Nova has a hand up. Nova, go ahead.|g|g
+Everyone, let's hear Nova.|g|g
+Interesting. Nova, what do you think about it?|a|a
+Before that, Nova, is the footer shared?|q|q
+Nova, go ahead, Thanks.|g|g
+Nova, what about the Contact page, does it use the same header?|q|q
+Nova, is the WhatsApp button on Home, Menu, and Contact?|q|q
+Nova, does it use React, Vue, or plain HTML?|q|q
+Nova, is this on the Home page, or only on Menu?|q|q
+Nova, will the site work in Chrome, Safari?|q|q
+Nova, what happens on Monday, Tuesday?|q|q
+Nova, do we use Stripe, Razorpay?|q|q
+Ravi, Asha, and me agree. Nova, go ahead.|g|g
+Ravi has a point. Nova, what do you think?|a|a
+Thanks Ravi. Nova, go ahead.|g|g
+Okay thanks, Ravi. Nova, your turn.|g|g
+Ravi, thanks. Now Nova, go ahead.|g|g
+Nova, Ravi says it is on two pages, is that right?|q|q
+Nova, can you help Ravi?|q|q
+Nova, what did Ravi say about the price?|q|q
+Nova is building this after the call, right?|n|n
+Nova can hear all of this, right?|n|n
+Nova heard that, right?|n|n
+Nova has the repo, right?|n|n
+Nova does the footer too, yes?|n|n
+Nova is on mute, no?|n|n
+Nova joined late, didn't it?|n|n
+Nova is an AI?|n|n
+Nova is the AI, right?|n|n
+Nova writes the code?|n|n
+Nova writes the code and we only check it?|n|n
+Nova knows the price?|n|n
+So Nova builds it and then we review, okay?|n|n
+And Nova does the rest?|n|n
+Nova records everything, is that fine with everyone?|n|n
+Nova will do it tonight, okay?|n|n
+Nova can do it, what do you think?|n|n
+Nova could build it tonight, any thoughts?|n|n
+Nova suggested green, what do you think, Meera?|n|n
+Nova said green. What do you all think?|n|n
+Nova thinks it's on two pages, what do you think?|n|n
+Nova has raised a hand but let's finish this first.|w|w
+Nova's hand is up but later.|w|w
+Nova had its hand up earlier, right?|n|n
+Can we trust Nova? What do you think?|n|n
+Let's give this to Nova. Any thoughts?|n|n
+So the plan is, Nova builds it, we test it, go ahead?|n|n
+I like Nova. Your thoughts?|n|n
+I'd say let Nova do it, go ahead with that.|n|n
+Nova, okay. So what do you think, everyone?|n|n
+Nova kar dega, theek hai?|n|n
+Nova ne note kar liya, kya bolte ho?|n|n
+Nova bana dega, batao kab tak chahiye?|n|n
+Nova wala idea achha hai, kya lagta hai?|n|n
+Nova ko samajh aaya kya?|n|n
+Nova bolta hai do page pe hai|n|n
+Sab log bolo, Nova note karega.|n|n
+Ravi tum bolo, Nova baad mein bolega.|n|n
+Asha ji boliye, Nova toh AI hai.|n|n
+Nova, sorry, go on Asha.|n|n
+Go ahead. Nova is only taking notes.|n|n
+Go on, Nova won't mind.|n|n
+You can talk, Nova only listens.|n|n
+What do you think, will Nova get this right?|n|n
+Tell us, does Nova need the logo?|n|n
+Your turn. After that Nova.|n|n
+You speak, Nova is only an AI.|n|n
+Any ideas? Nova's was good.|n|n
+Is there anything to add? Nova has the notes.|n|n
+Speak louder please, Nova can't hear you.|n|n
+Please speak up, Nova didn't catch that.|n|n
+Tell us more, Nova will write it down.|n|n
+Go ahead, Nova will note it.|n|n
+Share your screen so Nova can see it.|n|n
+Can you share it with Nova?|n|n
+Share it with Nova.|n|n
+I'll share the logo with Nova later.|n|n
+Wait, is Nova listening to this?|n|n
+Hold on, Nova wrote something in the chat.|n|n
+Nova go to the next page|n|n
+Nova start with the button.|n|n
+Nova, start with the header, then do the footer.|n|n
+Nova, go ahead and build it after the call.|a|a
+Nova, stop.|w|w
+Nova stop talking please.|w|w
+Quiet please Nova.|w|w
+Nova, shut up.|w|w

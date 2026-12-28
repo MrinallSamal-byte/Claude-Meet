@@ -162,3 +162,65 @@ test('nothing that looks like a key is said, and the chat gets the place, not th
   const site = { files: new Map([['src/a.js', { name: 'src/a.js', lines: ['const FEE = secretPlan(8);'], test: false }]]), routes: [], all: new Set() };
   const d = call({ open: true, site, view: { ...VIEW, kind: 'clash_code', file: 'src/a.js', line_text: 'const FEE = secretPlan(8);' } }); await d.talkAbout(); await d.say('Asha Rao', 'Claude, go ahead.', 700); await d.speaks(); assert.match(d.did('chat')[0].text, /^src\/a\.js, line 1$/);
 });
+// 251 sentences, each with what it should do with its hand up and with its hand down:
+// g and q speak, a either of them, w wait, n nothing. Played word by word, as captions grow.
+const plays = async (text, hand) => {
+  let now = 1.7e12; let got = 0;
+  const seat = new Seat({ name: 'Nova (AI)', now: () => now, send() {}, talk: { ask: async () => {}, hush() {}, close() {} }, speak: async (t) => Buffer.from(t), think: async () => ({ raise: false }) });
+  seat.invited = async () => { got++; };
+  seat.setPeople(['Asha Rao', 'Ravi', 'Meera Iyer', 'Nikhil', 'Nova (AI)']);
+  if (hand) seat.pending = { up: true, say: 'x', about: [], key: ['zz'], t: now, related: now, near: 0, from: 0, sound: Buffer.from('x') };
+  const w = text.split(' ');
+  for (let i = 1; i <= w.length; i++) { const x = w.slice(0, i).join(' '); seat.words({ key: 'k', speaker: 'Asha Rao', text: i < w.length ? x.replace(/[,.?!]$/, '') : x }); for (let t = 0; t < 350; t += 50) { now += 50; await seat.tick(); } }
+  for (let t = 0; t < 3000; t += 50) { now += 50; await seat.tick(); }
+  return got > 0;
+};
+test('251 sentences heard word by word: it hardly ever speaks unasked, and rarely misses an invitation', async (t) => {
+  const { readFileSync } = await import('node:fs');
+  const n = { quiet: 0, spoke: 0, asked: 0, missed: 0 };
+  for (const l of readFileSync(new URL('./said-to-nova.txt', import.meta.url), 'utf8').split('\n').filter(Boolean)) {
+    const [text, up, down] = l.split('|').map((x) => x.trim());
+    for (const [hand, want] of [[true, up], [false, down]]) { const spoke = await plays(text, hand); if ('gqa'.includes(want)) { n.asked++; if (!spoke) n.missed++; } else { n.quiet++; if (spoke) n.spoke++; } }
+  }
+  t.diagnostic(JSON.stringify(n));
+  assert.ok(n.spoke <= 4 && n.missed <= 5, JSON.stringify(n));
+});
+test('somebody new comes: a point about the code is dropped, and what was said before stays before', async () => {
+  const site = { files: new Map([['src/a.js', { name: 'src/a.js', lines: ['const FEE = plan(8);'], test: false }]]), routes: [], all: new Set() };
+  const c = call({ open: true, known: ['Asha Rao', 'Ravi', 'Priya'], site, view: { ...VIEW, kind: 'clash_code', file: 'src/a.js', line_text: 'const FEE = plan(8);' } });
+  c.talk.fresh = () => { c.fresh = (c.fresh || 0) + 1; };
+  await c.talkAbout(); assert.equal(c.did('raise').length, 1);
+  await c.say('Customer Kapoor', 'Hello everybody, I am here now.', 500); // only the captions show them
+  assert.equal(c.seat.open, false); assert.ok(c.did('lower').length);
+  await c.say('Customer Kapoor', 'Claude, what did you want to say?', 1500);
+  assert.doesNotMatch(spoken(c), /delivery fee/); assert.doesNotMatch(c.talk.asked.join('\n'), /src\/a\.js|above eight kilometres/);
+});
+test('whoever comes late isn’t told what was said before, in the team’s own calls too', async () => {
+  const c = call({ open: true, known: ['Asha Rao', 'Ravi', 'Priya'] });
+  let fresh = 0; c.talk.fresh = () => { fresh++; };
+  await c.say('Asha Rao', 'Priya’s contract ends in March, we shouldn’t tell her yet.');
+  await c.say('Ravi', 'Claude, is the header the same on every page?'); await c.speaks(); await c.wait(90000);
+  c.seat.setPeople(['Asha Rao', 'Ravi', 'Priya']);
+  await c.say('Priya', 'Claude, what did they say about me?');
+  assert.ok(fresh >= 1); assert.doesNotMatch(c.talk.asked.at(-1), /contract ends/);
+});
+test('the thanks after an invitation don’t cut it off, and later thanks do', async () => {
+  const c = call(); await c.talkAbout();
+  c.seat.words({ key: 'g', speaker: 'Asha Rao', text: 'Claude, go ahead.' }); await c.wait(750); const id = c.did('say')[0].id; c.seat.spoke({ id, what: 'started' });
+  c.seat.words({ key: 'g', speaker: 'Asha Rao', text: 'Claude, go ahead. Thanks.' }); await c.wait(500); assert.equal(c.did('hush').length, 0);
+  await c.wait(3000); c.seat.words({ key: 'g', speaker: 'Asha Rao', text: 'Claude, go ahead. Thanks. Okay thanks.' }); await c.wait(500); assert.equal(c.did('hush').length, 1);
+});
+test('a very long turn, a new page and a new start: only new words count', async () => {
+  const c = call();
+  const long = 'We talk about the page. '.repeat(90);
+  c.seat.words({ key: 'k', speaker: 'Asha Rao', text: long.slice(-1500), from: long.length - 1500 });
+  const more = long + 'Claude, which file has the header?';
+  c.seat.words({ key: 'k', speaker: 'Asha Rao', text: more.slice(-1500), from: more.length - 1500 }); await c.wait(1500);
+  assert.equal(c.talk.asked.length, 1); await c.speaks();
+  // The app was started again: an invitation from before isn't heard a second time.
+  const d = call(); d.seat.words({ key: 'k', speaker: 'Asha Rao', text: 'Claude, which file has the header? Fine.', from: 0, had: 34 }); await d.wait(1500); assert.equal(d.talk.asked.length, 0);
+});
+test('sentences about keys and long file paths may be said, a key may not', async () => {
+  const c = call({ answer: ['The API key setting is in src/components/settings/ApiKeyFormField.tsx. ', 'The key is 9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e. '] });
+  await c.say('Ravi', 'Claude, where is the API key setting?', 2500); assert.match(spoken(c), /ApiKeyFormField/); assert.doesNotMatch(spoken(c), /9f8a7b/);
+});

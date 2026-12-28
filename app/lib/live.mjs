@@ -14,12 +14,16 @@ export const RULES = {
   check: 1700, late: 8000, // a slow answer: says that it's looking, then writes it in the chat
   thinkEvery: 45000, thinkRest: 180000, thinkLines: 6, thinkMax: 100, // the gap grows while it has nothing to add
   pause: 2500, // people correct themselves first
-  answers: 15,
+  answers: 30,
   words: 65, // longest thing it says at once
 };
 const WORK = /\b(button|page|screen|site|app|header|footer|menu|link|form|field|price|colou?r|text|title|headline|image|photo|logo|login|sign ?up|checkout|cart|payment|email|search|filter|table|list|card|popup|banner|section|font|size|mobile|api|database|server|error|bug|feature|add|remove|change|move|rename|build|ship|release|badal\w*|hata\w*|jod\w*|lagा\w*)\b|बटन|पेज|रंग|कीमत|बदल|हटा|जोड़|फॉर्म/iu;
 const HUMAN = /\bI(?:'| a|’)m (?:a |just a |also )?(?:human|(?:real )?person)\b|\bas a (?:human|person)\b|मैं (?:एक )?(?:इंसान|इन्सान)/i;
-const SECRET = /\b(?:sk|pk|ghp|gho|xox[abp]|AKIA|AIza)[-_\w]{8,}|\b(?:api|secret|access|private)[ _-]?(?:key|token)\b|\bpassword (?:is|=|:)|\b[\w+/]{32,}={0,2}\b/i;
+const KEY = /\b(?:sk|pk|ghp|gho|xox[abp]|AKIA|AIza)[-_\w]{8,}|\b(?:api|secret|access|private)[ _-]?(?:key|token)\b\s*(?:is|=|:)\s*\S*\d\S*|\bpass(?:word|code) (?:is|=|:)/i;
+// A long run of letters and digits that isn't a path or a name is some kind of key.
+const secret = (v) => KEY.test(v) || (v.match(/[\w+=-]{28,}/g) || []).some((w) => /\d/.test(w) && /[a-z]/i.test(w) && (w.match(/\d/g).length > 4 || /[A-Z]/.test(w) && /[a-z]/.test(w)));
+// Naming a key's place is fine to say. A key itself is caught above.
+const command = (v) => orders(v).some((w) => !/mentions a key/.test(w));
 const share = (a, b) => { const s = new Set(b); return a.length ? a.filter((x) => s.has(x)).length / a.length : 0; };
 
 // Lines of code that share rare words with what was just said. No AI, no cost.
@@ -52,19 +56,23 @@ export class Seat {
     this.count = { thinks: 0, hands: 0, answers: 0 };
     this.lastWord = 0; this.lastThink = 0; this.lastHand = -1e12; this.thoughtTo = 0;
     this.pending = null; this.saying = null; this.due = null; this.thinking = false; this.n = 0;
-    this.note = '';
+    this.note = ''; this.talkFrom = Infinity;
     this.over = false;
   }
 
   // ---- what it hears
 
-  words({ key, speaker, text }) {
+  // from: where this piece starts in a long turn. had: how much of it was heard before a break.
+  words({ key, speaker, text, from = 0, had = 0 }) {
     if (this.over || !text) return;
     const now = this.now();
     const me = !speaker || speaker === 'You' || speaker === this.name;
     let l = this.byKey.get(key);
     if (l && l.speaker !== speaker && !me) l = null;
-    if (!l) { l = { id: 'S' + (this.lines.length + 1), kind: 'speech', t: now - this.t0, speaker: me ? this.name : speaker, text: '', me, done: 0 }; this.lines.push(l); this.byKey.set(key, l); }
+    if (!l && had > from) { text = text.slice(had - from); from = had; if (!text.trim()) return; }
+    if (!me) this.arrive([speaker]);
+    if (!l) { l = { from, id: 'S' + (this.lines.length + 1), kind: 'speech', t: now - this.t0, speaker: me ? this.name : speaker, text: '', me, done: 0 }; this.lines.push(l); this.byKey.set(key, l); }
+    text = l.text.slice(0, Math.max(0, from - l.from)) + text;
     if (l.text === text) return;
     l.text = text; l.end = now;
     if (l.me) return;
@@ -91,29 +99,50 @@ export class Seat {
     if (!fresh) return;
     const parts = fresh.match(/[^.!?।]+[.!?।]*/g) || [fresh];
     const tries = [parts.slice(-1)[0], parts.slice(-2).join(' '), parts.slice(-3).join(' ')].map((x) => x.trim()).filter((x, i, a) => x && a.indexOf(x) === i);
-    const o = { name: this.name, handUp: !!(this.pending && this.pending.up), speaking: !!this.saying, twin: !!this.twin, people: this.people };
+    const o = { name: this.name, handUp: !!(this.pending && this.pending.up), speaking: !!this.saying, twin: !!this.twin, people: [...new Set([...this.people, ...this.came.keys()])] };
     const heard = tries.map((x) => [hear(x, o), x]).filter(([h]) => h);
     const is = (k) => heard.find(([h]) => h === k);
+    // "Nova, go ahead. Thanks.": the thanks belong to the invitation.
+    if (is('stop') && this.saying.line === l.id && now - (this.saying.started || now) < 2500 && /^\W*(?:(?:ok|okay|thanks|thank you|please|great|cool|shukriya|dhanyavaad|शुक्रिया|धन्यवाद)\W*)+$/iu.test(parts.slice(-1)[0])) { l.done = l.text.length; return; }
     if (is('stop')) { l.done = l.text.length; this.due = null; return this.hush('asked to stop'); }
     if (is('wait')) { l.done = l.text.length; this.due = null; if (this.saying) this.hush('asked to wait'); this.log('told to wait'); return; }
     const hit = is('question') || is('go');
-    if (!hit) { if (this.due && this.due.line === l && now - this.due.t > 60) this.due = { ...this.due, at: Math.max(this.due.at, now + 350) }; return; }
+    // "Nova …" was the start of a sentence about it, not an invitation. A new sentence after a
+    // real one only shows that people are still talking.
+    if (!hit) { const d = this.due; if (d && d.line === l) { if (parts.length <= d.parts) this.due = null; else if (now - d.t > 60) this.due = { ...d, at: Math.max(d.at, now + 350) }; } return; }
     if (this.saying) return;
     // A moment's patience: the sentence may go on ("go ahead … after Ravi").
     const ends = /[.!?।]\s*$/.test(l.text);
-    this.due = { kind: hit[0], text: hit[1], line: l, by: l.speaker, t: this.due && this.due.line === l && this.due.kind === hit[0] && hit[0] === 'go' ? this.due.t : now, at: now + (hit[0] === 'go' ? (ends ? 250 : 400) : ends ? 500 : 900), heard: now };
+    // The name alone may be the first word of something else, so it gets a little longer.
+    const bare = hit[0] === 'go' && plain(hit[1]).split(' ').length < 3;
+    this.due = { parts: parts.length, kind: hit[0], text: hit[1], line: l, by: l.speaker, t: this.due && this.due.line === l && this.due.kind === hit[0] && hit[0] === 'go' ? this.due.t : now, at: now + (hit[0] === 'go' ? (ends ? (bare ? 450 : 250) : bare ? 950 : 400) : ends ? 500 : 900), heard: now };
   }
 
   setPeople(names) {
     this.people = names;
-    for (const n of names) if (!this.came.has(n)) this.came.set(n, this.now() - this.t0);
-    // Somebody this team's calls never had before: no code and no older decisions from now on.
-    const fresh = this.open && this.known && names.find((n) => n !== this.name && !/\(\s*AI\s*\)/i.test(n) && !this.known.has(n));
-    if (fresh) { this.open = false; this.note = `${fresh} is new in this call, so I don’t mention code or earlier decisions.`; }
+    this.arrive(names);
     const t = sameSounding(this.name, names);
     if (t && !this.twin) this.note = `${t} has almost the same name, so I only react to “AI, go ahead”.`;
     this.twin = t;
   }
+
+  // Everybody seen in the list or heard in the captions.
+  arrive(names) {
+    const t = this.now() - this.t0;
+    const people = names.filter((n) => n && n !== 'Unknown speaker' && n !== this.name && !/\(\s*AI\s*\)/i.test(n));
+    let late = false;
+    for (const n of people) if (!this.came.has(n)) { this.came.set(n, t); if (t >= 60000) late = true; }
+    // Somebody this team's calls never had before: no code and no older decisions from now on.
+    const fresh = this.open && this.known && people.find((n) => !this.known.has(n));
+    if (fresh) {
+      this.open = false; this.note = `${fresh} is new in this call, so I don’t mention code or earlier decisions.`;
+      if (this.pending && this.inside(this.pending)) this.give('somebody new joined');
+    }
+    // What the AI program was told before they came must not reach them through it.
+    if ((fresh || late) && this.talkFrom < t) this.anew();
+  }
+  inside(p) { return String(p.kind || '').startsWith('clash'); }
+  anew() { this.talkFrom = Infinity; if (this.talk && this.talk.fresh) this.talk.fresh(); }
 
   // The hand as Meet shows it. Somebody may have lowered it.
   hand(up) {
@@ -174,7 +203,7 @@ export class Seat {
     const say = String(o.say || '').replace(/\s+/g, ' ').trim();
     const no = (why) => { this.log(`kept to itself: ${why}`); return null; };
     if (say.length < 12 || say.split(' ').length > this.rules.words) return no('too short or too long');
-    if (HUMAN.test(say) || SECRET.test(say) || orders(say).length || /https?:|[\w.]+@[\w.]+|\b\d{7,}\b/.test(say)) return no('not fit to be said aloud');
+    if (HUMAN.test(say) || secret(say) || command(say) || /https?:|[\w.]+@[\w.]+|\b\d{7,}\b/.test(say)) return no('not fit to be said aloud');
     if (!this.open && o.kind.startsWith('clash')) return no('others may be listening');
     let proof = null;
     this.spot = null;
@@ -221,7 +250,7 @@ export class Seat {
     const p = this.pending;
     if (!p) return;
     this.pending = null;
-    this.unsaid.push({ say: p.say, topic: p.topic, proof: p.proof, why, t: this.now() - this.t0 });
+    this.unsaid.push({ say: p.say, topic: p.topic, proof: p.proof, why, t: this.now() - this.t0, inside: this.inside(p) });
     this.send({ do: 'lower' });
     this.log(`hand down: ${why}`);
   }
@@ -237,26 +266,29 @@ export class Seat {
       const away = this.lines.slice(p.near).filter((l) => l !== d.line && !l.me && !l.echo && roots(l.text).length > 1).length;
       if (!p.sound) return this.write(p);
       const id = this.begin(d, p.say, 'hand');
-      this.saying.proof = p.proof; this.saying.chat = p.chat;
+      this.saying.proof = p.proof; this.saying.chat = p.chat; this.saying.inside = this.inside(p);
       this.unsaidIfCut = p;
       this.out({ do: 'say', id, clips: [...(away >= 3 && p.lead ? [p.lead] : []), p.sound], more: false });
       return;
     }
-    if (this.count.answers >= this.rules.answers || this.off || !this.talk) return this.sorry(d);
+    if (this.count.answers >= this.rules.answers) { if (!this.full) { this.full = true; this.write({ say: 'I’ve answered as much as I can in one call. I’m still taking notes.' }); } return; }
+    if (this.off || !this.talk) return this.sorry(d);
     this.count.answers++;
     // Who came late isn't told what was said before, by it at least.
-    const from = this.open ? 0 : this.came.get(d.by) || 0;
+    const from = this.came.get(d.by) || 0;
     const lines = this.recent(30).filter((l) => from < 60000 || l.t >= from || l === d.line);
     const text = d.line.text.slice(-400);
     const about = text + ' ' + lines.slice(-6).map((l) => l.text).join(' ');
-    const last = this.pending ? { say: this.pending.say, t: now - this.t0 } : this.unsaid[this.unsaid.length - 1];
+    if (from >= 60000 && this.talkFrom < from) this.anew();
+    this.talkFrom = Math.min(this.talkFrom, ...lines.map((l) => l.t));
+    const last = this.pending ? { say: this.pending.say, t: now - this.t0 } : [...this.unsaid].reverse().find((u) => (this.open || !u.inside) && (from < 60000 || u.t >= from));
     const id = this.begin(d, '', 'question');
     const hi = /[\u0900-\u097f]/.test(text);
     const slow = [setTimeout(async () => { if (n || !this.saying || this.saying.id !== id || this.saying.mute) return; const sound = await (this.checking = this.checking || {})[hi] || (this.checking[hi] = await this.speak(hi ? 'एक सेकंड।' : 'Let me check.').catch(() => null)); if (!sound || n || !this.saying || this.saying.id !== id) return; this.mine.push({ text: hi ? 'एक सेकंड।' : 'Let me check.', t: this.now(), id }); this.out({ do: 'say', id, clips: [sound], more: true }); }, this.rules.check), setTimeout(() => { if (!n && this.saying && this.saying.id === id && !this.saying.mute) { this.saying.mute = 'late'; this.out({ do: 'say', id, clips: [], more: false }); } }, this.rules.late)];
     let n = 0; let size = 0; let line = Promise.resolve(); let failed = null;
     const cut = sentences((s) => {
       const clean = s.replace(/[*_#`]/g, '').trim();
-      if (!clean || HUMAN.test(clean) || SECRET.test(clean) || orders(clean).length || n >= 5 || size + clean.split(' ').length > this.rules.words + 10) return;
+      if (!clean || HUMAN.test(clean) || secret(clean) || command(clean) || n >= 5 || size + clean.split(' ').length > this.rules.words + 10) return;
       n++; size += clean.split(' ').length;
       line = line.then(async () => { if (!this.saying || this.saying.id !== id) return; const sound = this.saying.mute ? null : await this.speak(clean).catch((e) => { this.log('no voice: ' + e.message); if (this.saying && this.saying.id === id) this.saying.mute = this.saying.mute || 'voice'; return null; }); if (!this.saying || this.saying.id !== id) return; this.saying.text += (this.saying.text ? ' ' : '') + clean; if (!this.saying.mute) this.mine.push({ text: clean, t: this.now(), id }); if (sound && !this.saying.mute) this.out({ do: 'say', id, clips: [sound], more: true }); }).catch((e) => { failed = failed || e; });
     });
@@ -284,6 +316,8 @@ export class Seat {
   // The browser came back after a break: what it was saying is over, the hand goes up again.
   attach(send) {
     this.send = send;
+    this.byKey.clear(); // a page that was loaded again numbers its rows anew
+    if (this.pending) this.pending.seen = false; // Meet lowers a hand when the line drops
     if (this.saying) this.spoke({ id: this.saying.id, what: 'stopped' });
     if (this.pending) this.send({ do: 'raise' });
   }
@@ -313,8 +347,8 @@ export class Seat {
     this.lastHand = Math.max(this.lastHand, now - this.rules.apart / 2);
     this.lines.push({ id: 'S' + (this.lines.length + 1), kind: 'speech', t: (s.started || now) - this.t0, end: now, speaker: this.name, text: s.text, me: true, done: 0 });
     if (!this.pending) this.send({ do: 'lower' });
-    if (what === 'ended' && s.proof) this.send({ do: 'chat', text: s.chat || s.proof });
-    if (what !== 'ended' && s.why === 'hand' && this.unsaidIfCut) this.unsaid.push({ say: this.unsaidIfCut.say, topic: this.unsaidIfCut.topic, proof: s.proof, why: 'it was interrupted', t: now - this.t0 });
+    if (what === 'ended' && s.proof && (this.open || !s.inside)) this.send({ do: 'chat', text: s.chat || s.proof });
+    if (what !== 'ended' && s.why === 'hand' && this.unsaidIfCut) this.unsaid.push({ say: this.unsaidIfCut.say, topic: this.unsaidIfCut.topic, proof: s.proof, why: 'it was interrupted', t: now - this.t0, inside: this.inside(this.unsaidIfCut) });
     this.unsaidIfCut = null;
     this.log(`spoke: ${what}`);
   }

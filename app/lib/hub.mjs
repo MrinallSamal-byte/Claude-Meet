@@ -110,7 +110,7 @@ export class Hub {
     for (const [k, s] of this.seats) if (s.code === code && (s.tab === tab || (a && s.join === a))) { if (s.wake) s.wake(); this.seats.delete(k); if (s.brain && !s.brain.over) kept = { brain: s.brain, spend: s.spend }; }
     const s = { id, code, tab, orders: [], join: a, brain: null };
     this.seats.set(id, s);
-    if (a) { a.met = true; a.lost = null; a.tab = tab; if (kept || on) a.status = 'listening'; if (kept) { s.brain = kept.brain; s.spend = kept.spend; s.brain.attach((o) => this.order(s, o)); } else if (on) this.sit(s, name); }
+    if (a) { a.met = true; a.lost = null; a.tab = tab; if (kept || on) a.status = 'listening'; if (kept) { s.brain = kept.brain; s.spend = kept.spend; s.brain.attach((o) => this.order(s, o)); } else if (on) { this.sit(s, name); this.order(s, { do: 'lower' }); } }
     const who = settings().owner || 'the person who invited me';
     return { seat: id, plan: { join: !!a, name: a ? a.name : '', notice: `Hi, I’m an AI teammate, here for ${who}. I save the captions, this chat and the shared screen on ${settings().owner ? who + '’s' : 'their'} computer. The words also go to an AI service that follows along and sorts them. When I raise my hand, say my name and “go ahead”. I’m quiet otherwise. Type “pause notes” here to stop the notes.` } };
   }
@@ -128,7 +128,7 @@ export class Hub {
     if (!s) return { again: true };
     const b = s.brain;
     if (b) {
-      for (const w of words || []) { if (typeof w.text !== 'string') continue; if (w.chat) b.typed({ speaker: String(w.speaker), text: w.text }); else b.words({ key: String(w.key), speaker: String(w.speaker || ''), text: w.text }); }
+      for (const w of words || []) { if (typeof w.text !== 'string') continue; if (w.chat) b.typed({ speaker: String(w.speaker), text: w.text }); else b.words({ key: String(w.key), speaker: String(w.speaker || ''), text: w.text, from: Number(w.from) || 0, had: Number(w.had) || 0 }); }
       if (spoke) b.spoke(spoke);
       if (raiseFailed) b.raiseFailed();
       if (state) { if (Array.isArray(state.people)) b.setPeople(state.people.map(String)); b.hand(!!state.hand); }

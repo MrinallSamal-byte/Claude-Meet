@@ -242,6 +242,7 @@
       this.store.put(this.id, { id: 'e' + this.t(), kind: 'event', t: this.t(), text: 'Back in the call' });
       // Meet starts a new caption list, so old turns must not be joined to new ones.
       this.tracker = Object.assign(new CaptionTracker(this.part), { count: this.tracker.count });
+      this.tracker.skip(this.page.captions().rows, this.t()); // turns from before the break that Meet still shows
       if (this.before === 'paused') { this.state = 'paused'; this.remember(); } else this.run();
       this.onChange();
     }
