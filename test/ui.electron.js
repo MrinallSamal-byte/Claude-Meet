@@ -63,6 +63,15 @@ app.whenReady().then(async () => {
     await press('I’ve checked these changes'); await until(/Merge into main/); await wait(300); await press('Merge into main');
     ok('merged', await until(/Merged into main/, 15000), (await text()).split('Opening hours').pop()); await wait(300); await shot('5b-merged');
     await press('Undo the merge'); ok('and undone', await until(/I’ve checked these changes/, 40000), await text());
+    // An answer that comes after the build leads to a new build, in the same project.
+    await open('Left out'); await wait(200); await js(`(()=>{const r=[...document.querySelectorAll('.row')].find(r=>/popup/i.test(r.textContent)&&[...r.querySelectorAll('button')].some(b=>b.textContent==='Put it back'));[...r.querySelectorAll('button')].find(b=>b.textContent==='Put it back').click()})()`);
+    await until(/1 question for you/); await wait(400);
+    ok('an open question alone gives no build button', !/Build \d change/.test(await text()), await text());
+    await js(`(()=>{const r=[...document.querySelectorAll('.row')].find(r=>/popup/i.test(r.textContent)&&r.querySelector('.opts'));const b=[...r.querySelectorAll('.opts button')].find(b=>!/No popup|Leave it out|Something else/.test(b.textContent));b.focus();b.click()})()`); await wait(700);
+    ok('its answer does, for the same project', /Build 1 change/.test(await text()) && !(await js(`!!document.querySelector('input[aria-label="Project folder"]')`)), await text());
+    ok('and it’s the one main button', (await js(`[...document.querySelectorAll('button.main')].map(b=>b.textContent).join('|')`)) === 'Build 1 change');
+    ok('the keyboard is still in the page', await js(`document.activeElement !== document.body`));
+    await shot('5c-later');
     await open('Documents and diagrams'); await wait(300); await press('Draw a diagram'); ok('a diagram on request', await until(/From order to door/), await text()); await wait(300); await press('Write a document'); ok('a document on request', await until(/Notes for the bakery site/), await text()); await wait(400); await js(`[...document.querySelectorAll('summary')].find(x=>x.textContent.startsWith('Documents')).scrollIntoView(); 1`); await wait(300); await shot('5c-documents');
     await press('All meetings'); await wait(500); await shot('1b-list');
     await js(`(()=>{const i=[...document.querySelectorAll('input')].find(x=>/Ask your/.test(x.getAttribute('aria-label')));i.value='What did we decide about the sourdough price?'})()`);

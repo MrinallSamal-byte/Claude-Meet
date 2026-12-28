@@ -39,6 +39,6 @@ The voice is your computer's own. `node app/bin/teammate.mjs voice` plays it. `n
 
 - **“The app is closed”.** The small window it runs in was closed. Start it again, and the page goes on by itself.
 - **No panel in Meet.** Reload the Meet tab. Chrome loads the helper only into tabs opened after it was added.
-- **“Captions are off”.** Switch them on in Meet. If they're showing, press “They're showing? Point to them” and click a caption.
+- **“Captions are off”.** Switch them on in Meet. If they're showing, press “I can see captions. Let me click them” and click one.
 - **It isn't let in.** Google puts guests that it thinks are robots on a separate list, and the host has to look there. The calendar invitation avoids that.
 - **`node app/bin/teammate.mjs doctor`** says what's ready on this computer and what isn't.

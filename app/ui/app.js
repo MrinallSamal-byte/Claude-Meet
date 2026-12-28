@@ -318,7 +318,7 @@ async function meeting() {
     red.length > 0 && soft(`${red.join(' and ')} before any change was made, so ${red.length === 1 ? 'it' : 'they'} can’t show whether something broke.`),
     later.length > 0 && el('p', { className: 'soft' }, `${later.join(' and ')} now fails without the new change too, often because packages were updated since. So it can’t show whether something broke. `, !busy && link(`Build again on the latest ${run.baseBranch}`, async () => { await api('rebuild', { id: m.id }); await draw(); })),
     run && run.byHandOn && soft(`Your own commits are still on ${run.byHandOn}. They aren’t on the new branch.`),
-    m.sorted && m.sorted.summary && el('p', { textContent: m.sorted.summary }),
+    m.sorted && m.sorted.summary && el('p', { textContent: `At the end of the call: ${m.sorted.summary}` }),
     problem && text('div', 'note', problem),
     !busy && !(err && err.kind === 'limit') && limitNote(),
     err && text('div', 'note', err.message + (err.kind === 'limit' ? ' Finished work is kept. Come back when the limit resets and go on from here.' : err.kind === 'signin' ? ' Sign in, then go on from here.' : '')),
@@ -342,7 +342,7 @@ async function meeting() {
       r && more('docs', `Documents and diagrams${m.made.length ? ` (${m.made.length})` : ''}`, () => documents(m)),
       more('all', 'The whole meeting', () => transcript(m)),
       more('more', 'More', () => [r && el('div', { className: 'opts', style: 'margin-top:0' }, copy('Copy the list for the team', m.teamText), ['Save the review', 'Save with everything said'].map((label, n) => button(label, async () => { const x = await fetch('/api/report/' + encodeURIComponent(m.id) + (n ? '/whole' : ''), { headers: { 'x-teammate': key } }); save(await x.blob(), fileName(m.title) + (n ? ' whole meeting.html' : ' review.html')); })), run && copy('Copy the branch name', run.branch), !busy && !run && button('Sort again', async () => { await api('sort', { id: m.id }); await draw(); })), m.heard.length > 0 && more('names', 'Correct names', () => people(m)), m.used.steps > 0 && more('use', 'Plan use', () => usage(m))])),
-    el('p', { style: 'margin-top:28px' }, el('button', { className: 'link', textContent: 'Delete this meeting', onclick: async (e) => { const b = e.currentTarget; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Delete it for good, with its file in Downloads? The branch stays in your project, and the Chrome helper keeps its own copy until you delete it there.'; return; } try { await api('remove', { id: m.id }); here = null; view = 'home'; } catch (x) { problem = x.message; } draw(); } })));
+    el('p', { style: 'margin-top:28px' }, el('button', { className: 'link', textContent: 'Delete this meeting', onclick: async (e) => { const b = e.currentTarget; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Delete it for good, with its file if it came from your Downloads? The branch stays in your project, and the Chrome helper keeps its own copy until you delete it there.'; return; } try { await api('remove', { id: m.id }); here = null; view = 'home'; } catch (x) { problem = x.message; } draw(); } })));
 }
 
 // ---- settings ---------------------------------------------------------------------------
@@ -374,6 +374,7 @@ function settings() {
 const DAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 const nextOf = (j) => (j.next ? new Date(j.next).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'No time set');
 
+const isAI = (p) => /\(\s*AI\s*\)/i.test(p.person || '');
 function seat() {
   const h = state.hub;
   const top = (n, title, note) => [link('Settings', show('settings')), n && el('p', { className: 'soft', style: 'margin-top:14px', textContent: `Step ${n} of 3` }), el('h1', { textContent: title, style: n ? '' : 'margin-top:14px' }), note && soft(note), problem && text('div', 'note', problem)];
@@ -388,7 +389,7 @@ function seat() {
   if (!s.seatProfile) {
     const list = h.profiles;
     return page(top(2, 'Choose its Chrome profile', 'Not your own one. In Chrome, open the profile menu, add a profile, and sign in with the teammate’s Google account. Its account name has to end with “(AI)”, such as “Nova (AI)”.'),
-      list.length > 0 && el('div', { className: 'rows' }, list.map((p) => el('button', { className: 'meeting', onclick: go(() => set({ seatProfile: p.dir })) }, el('b', { textContent: p.name }), text('span', 'tag', !p.account ? 'Not signed in' : p.person || p.account)))),
+      list.length > 0 && el('div', { className: 'rows' }, [...list].sort((a, b) => isAI(b) - isAI(a)).map((p) => el('button', { className: 'meeting' + (isAI(p) ? '' : ' dim'), onclick: go(() => set({ seatProfile: p.dir })) }, el('b', { textContent: p.name }), text('span', 'tag', !p.account ? 'Not signed in' : `${p.person || p.account}${isAI(p) ? '' : ', no “(AI)” in its name'}`)))),
       el('div', { className: 'acts' }, button('Look again', draw)));
   }
   if (!h.paired && !h.joins.length) return page(top(3, 'Connect that profile', 'In the new profile, add the Chrome helper as you did in your own. Press its icon, paste this code, and press “Pair with the app”.'),

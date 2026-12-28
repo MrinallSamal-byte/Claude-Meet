@@ -203,7 +203,7 @@ export class Seat {
     const say = String(o.say || '').replace(/\s+/g, ' ').trim();
     const no = (why) => { this.log(`kept to itself: ${why}`); return null; };
     if (say.length < 12 || say.split(' ').length > this.rules.words) return no('too short or too long');
-    if (HUMAN.test(say) || secret(say) || command(say) || /https?:|[\w.]+@[\w.]+|\b\d{7,}\b/.test(say)) return no('not fit to be said aloud');
+    if (HUMAN.test(say) || secret(say) || orders(say).length || /https?:|[\w.]+@[\w.]+|\b\d{7,}\b/.test(say)) return no('not fit to be said aloud');
     if (!this.open && o.kind.startsWith('clash')) return no('others may be listening');
     let proof = null;
     this.spot = null;
