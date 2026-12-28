@@ -14,7 +14,8 @@ export const OLD = 5 * 60000; // a message older than this doesn't start anythin
 export class Telegram {
   constructor({ onMessage, now = Date.now } = {}) { this.onMessage = onMessage; this.now = now; this.state = 'off'; this.bot = null; this.tries = 0; }
   // What the setup page may show. Never the key.
-  view() { const s = load(); return { set: !!s.token, paired: !!s.chat, state: this.state, bot: s.bot || null, code: s.token && !s.chat && this.code ? this.code : null }; }
+  view() { const s = load(); if (s.token && !s.chat && this.code && this.now() - this.codeAt > 13 * 60000) this.fresh(); // a code on the screen always works
+    return { set: !!s.token, paired: !!s.chat, state: this.state, bot: s.bot || null, code: s.token && !s.chat && this.code ? this.code : null }; }
 
   async call(method, body = {}, wait = 15000) {
     const { token } = load();

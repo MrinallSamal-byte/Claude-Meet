@@ -35,7 +35,7 @@ export function starts(j, from, to) {
   if (j.time && j.days.length) for (let d = new Date(from), n = 0; n < 9; n++) { const t = at(d, j.time); if (t > to) break; if (t >= from && j.days.includes(new Date(t).getDay()) && !j.skip.includes(dayOf(t))) out.push(t); d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 0, 0, 0); }
   return [...new Set(out)].sort((a, b) => a - b);
 }
-export const nextStart = (j, now = Date.now()) => starts(j, now, now + 8 * 86400000)[0] || null;
+export const nextStart = (j, now = Date.now()) => starts(j, now, now + 8 * 86400000)[0] || (j.once > now ? j.once : null);
 
 // What to do now: join these, and tell the person about those that were missed while the
 // computer was off or asleep. Every start is handled once.

@@ -1,7 +1,7 @@
 // The review as one file that can be kept or sent on. No scripts, nothing loaded from outside.
 import { clock } from './timeline.mjs';
 import { svg } from './made.mjs';
-import { plan } from './work.mjs';
+import { answeredSince, plan } from './work.mjs';
 
 const h = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const NAMES = { deferred: 'Deferred', rejected: 'Rejected', brainstorm: 'Idea only', conflict: 'Needs you', skipped: 'You left it out', finalized: 'Not built' };
@@ -13,19 +13,24 @@ export function review(m) {
   const audit = run && run.audit;
   const places = m.places;
   const rows = { built: [], open: [], left: [] };
+  const NOT_YET = 'Not reviewed yet.';
+  const seen = (a) => (!a ? { ok: null, notes: [] } : !a.ok && a.notes.length === 1 && a.notes[0] === NOT_YET ? { ok: null, notes: [], unseen: true } : { ok: a.ok, notes: a.notes });
   for (const i of items) {
     const r = run && run.items[i.id];
     const base = { id: i.id, title: i.title, change: i.change, quotes: i.quotes, agreement: i.agreement, earlier: i.earlier, screens: i.screens, reason: i.reason, status: i.status, answered: !!i.answered, answer: i.answer && !i.change.includes(i.answer) ? i.answer : '', sorted: i.sorted, none: i.none || '', question: i.question, options: i.options, suggest: i.suggest || '', suggestWhy: '', holds: i.holds, before: i.before || null, words: i.place && i.place.words, where: (places && places.items[i.id] && places.items[i.id].change === i.change && places.items[i.id]) || null, whereAnswer: i.whereAnswer || '' };
     if (i.status === 'conflict') rows.open.push({ ...base, kind: 'question' });
-    else if (i.status !== 'finalized') { const a = audit && audit.left[i.id]; rows.left.push({ ...base, label: NAMES[i.status], ok: a ? a.ok : null, notes: a ? a.notes : [] }); }
-    else if ((!r || r.state === 'waiting') && base.where && base.where.twin && !base.where.question && !base.where.already && !i.anyway) rows.open.push({ ...base, kind: 'twice', question: `A change like this is already on your branch ${base.where.twin.branch}${base.where.twin.file ? ` (${base.where.twin.file})` : `: “${base.where.twin.commit}”`}. Build it here too?`, options: ['Build it here too'] });
-    else if (!r || r.state === 'waiting') rows.open.push({ ...base, kind: base.where && base.where.question ? (base.where.about === 'how' ? 'how' : 'where') : run ? 'waiting' : 'ready', ...(base.where && base.where.question ? { question: base.where.question, options: base.where.options, suggest: base.where.suggest, suggestWhy: base.where.suggestWhy } : {}) });
-    else if (r.state === 'undone') { const a = audit && audit.left[i.id]; rows.left.push({ ...base, undone: true, label: 'You took it out', ok: a ? a.ok : null, notes: a ? a.notes : [] }); }
+    else if (i.status !== 'finalized') { const a = audit && audit.left[i.id]; rows.left.push({ ...base, label: NAMES[i.status], ...seen(a) }); }
+    else if ((!r || r.state === 'waiting') && base.where && base.where.twin && !base.where.question && !base.where.already && !i.twice) rows.open.push({ ...base, kind: 'twice', question: `A change like this is already on your branch ${base.where.twin.branch}${base.where.twin.file ? ` (${base.where.twin.file})` : `: “${base.where.twin.commit}”`}. Build it here too?`, options: ['Build it here too'] });
+    else if (!r || r.state === 'waiting') rows.open.push({ ...base, kind: base.where && base.where.question ? (base.where.about === 'how' ? 'how' : 'where') : run ? 'waiting' : 'ready', ...(base.where && base.where.question ? { will: (i.whereAnswer || '') !== (places.items[i.id].whereAnswer || '') || (i.answer || i.said || '') !== (places.items[i.id].answer || ''), question: base.where.question, options: base.where.options, suggest: base.where.suggest, suggestWhy: base.where.suggestWhy } : {}) });
+    else if (r.state === 'undone') { const a = audit && audit.left[i.id]; rows.left.push({ ...base, undone: true, label: 'You took it out', ...seen(a) }); }
     else if (r.state === 'merged') rows.built.push({ ...base, state: 'merged', files: r.files || [], summary: r.summary, affects: '', adjusts: r.adjusts || [], notes: [], ok: null });
-    else if (r.state === 'done' || r.state === 'already') { const a = audit && audit.items[i.id]; rows.built.push({ ...base, state: r.state, commit: r.commit, lines: r.lines || '', files: r.files || [], summary: r.summary, affects: r.affects || '', adjusts: r.adjusts || [], kept: !!r.kept, repaired: r.repaired, checks: r.checks, ok: r.state === 'already' ? null : a ? a.ok : null, notes: a ? a.notes : [], file: a && a.file, line: a && a.line }); }
-    else if (r.state === 'held-up') rows.open.push({ ...base, kind: 'waiting', on: r.on.map((id) => (items.find((x) => x.id === id) || {}).title).filter(Boolean) });
-    else rows.open.push({ ...base, suggest: r.suggest || '', suggestWhy: r.suggestWhy || '', kind: r.place ? 'where' : r.how ? 'how' : r.twice ? 'twice' : r.state, ...(r.options ? { options: r.options } : {}), question: r.question || i.question, why: r.why || [], ask: !!r.ask, lines: r.patch || '', failed: r.failed, tail: r.tail });
+    else if (r.state === 'done' || r.state === 'already') { const a = audit && audit.items[i.id]; rows.built.push({ ...base, state: r.state, commit: r.commit, lines: r.lines || '', files: r.files || [], summary: r.summary, affects: r.affects || '', adjusts: r.adjusts || [], kept: !!r.kept, repaired: r.repaired, checks: r.checks, ...(r.state === 'already' ? { ok: null, notes: [] } : seen(a)), file: a && a.file, line: a && a.line }); }
+    else if (r.state === 'held-up') rows.open.push({ ...base, kind: 'waiting', onIds: r.on, on: r.on.map((id) => (items.find((x) => x.id === id) || {}).title).filter(Boolean) });
+    else rows.open.push({ ...base, will: answeredSince(i, r), suggest: r.suggest || '', suggestWhy: r.suggestWhy || '', kind: r.place ? 'where' : r.how ? 'how' : r.twice ? 'twice' : r.state, ...(r.options ? { options: r.options } : {}), question: r.question || i.question, why: r.why || [], ask: !!r.ask, lines: r.patch || '', failed: r.failed, tail: r.tail });
   }
+  // What waits for another answer can't be built before that one is there.
+  for (const x of rows.open) if (x.onIds) x.blocked = x.onIds.some((id) => rows.open.some((o) => o.id === id && !o.will && !['ready', 'waiting'].includes(o.kind)));
+  rows.built.sort((a, b) => (a.state === 'merged') - (b.state === 'merged'));
   return rows;
 }
 

@@ -19,12 +19,12 @@ export const TOPICS = obj({
     title: s({ description: 'short plain name of the topic' }),
     status: s({ enum: ['finalized', 'deferred', 'rejected', 'brainstorm', 'conflict'] }),
     change: s({ description: 'finalized: the final version as one clear instruction. Otherwise: what was talked about.' }),
-    values: list(obj({ name: s(), value: s({ description: 'exact text, number, colour or link that must appear, as the site should show it: captions write “twenty percent” or “9:00 a.m.” where the site says 20% or 9:00 AM' }), line: s() })),
+    values: list(obj({ name: s(), value: s({ description: 'exact text, number, colour or link that must appear, as the site should show it: captions write “twenty percent” or “9:00 a.m.” where the site says 20% or 9:00 AM. One value to an entry, never a placeholder' }), line: s() })),
     final_line: s({ description: 'line where the last version was first stated, or empty' }),
     agreement: list(obj({ line: s(), quote: s(), how: s({ enum: ['said_yes', 'built_on_it', 'planned_it', 'recap'], description: 'said_yes: agreed in words. built_on_it: went on as if settled, added details. planned_it: took or split the work, set when. recap: repeated it as the result, nobody objected, and somebody else had supported it before.' }) })),
     doubts: list(obj({ line: s(), quote: s(), settled: { type: 'boolean', description: 'true when that person later accepted the final version, or the others took it up and answered it. The answer of the one who made the proposal alone is not enough.' } })),
     earlier: list(obj({ line: s(), quote: s(), value: s({ description: 'the older version that no longer holds' }) })),
-    quotes: list(quote),
+    quotes: list(quote, 'every other line about this topic, also late mentions and small ones'),
     place: obj({ words: s({ description: 'how people pointed at it, such as "the blue button at the top of the home page"' }), page: s({ description: 'which page or screen, or empty' }), part: s({ description: 'which part of it, such as order button, footer, headline, or empty' }), visible: list(s({ description: 'text shown on screen at or next to the thing now, before the change, copied exactly' })), address: s({ description: 'web address or path visible in the picture or typed, or empty' }) }),
     screens: list(s({ description: 'picture ids such as P2 that show what was meant' })),
     question: s({ description: 'conflict: the one question a person must answer. Otherwise empty.' }),
@@ -70,7 +70,7 @@ Write titles, changes, questions and reasons in English. Keep quotes in the word
 }
 
 export const CHECKS = obj({
-  checks: list(obj({ id: s(), verdict: s({ enum: ['right', 'wrong', 'unsure'] }), status: s({ enum: ['finalized', 'deferred', 'rejected', 'brainstorm', 'conflict'] }), line: s({ description: 'the line that shows it, or empty' }), why: s() })),
+  checks: list(obj({ id: s(), verdict: s({ enum: ['right', 'wrong', 'unsure'] }), status: s({ enum: ['finalized', 'deferred', 'rejected', 'brainstorm', 'conflict'] }), line: s({ description: 'the line that shows it, or empty' }), suspect: s({ enum: ['none', 'changes_nothing', 'changes_it', 'unsure'], description: 'for a topic with "look_at": does that line change, delay, doubt or drop this very topic? none when the topic has no "look_at"' }), why: s() })),
   missed: list(obj({ title: s(), line: s(), why: s() })),
 });
 
@@ -80,6 +80,7 @@ function closeTo(tl, topics) {
   const cited = new Set(topics.flatMap((t) => [t.finalLine, ...[...t.agreement, ...t.doubts, ...t.quotes, ...t.earlier].map((q) => q.line)]));
   // Titles are in English, so in a Hindi call the quotes carry the words to look for.
   const all = tl.lines.map((l) => l.text || '').join(' ');
+  if (all.length < 60000) return null; // about an hour of talk: nothing is cut, so nothing can be missed
   if ((all.match(/[\u0900-\u097f]/g) || []).length > all.length * 0.25) return null;
   const names = topics.map((t) => new Set(roots(`${t.title} ${t.change} ${t.values.map((v) => v.value).join(' ')} ${[...t.quotes, ...t.agreement].map((q) => q.quote).join(' ')}`)));
   const keep = new Set();
@@ -93,7 +94,7 @@ function closeTo(tl, topics) {
 
 export function checkPrompt(tl, topics) {
   const only = topics.length ? closeTo(tl, topics) : null; // nothing sorted: the second reader sees everything
-  const short = topics.map((t) => ({ id: t.id, title: t.title, status: t.status, change: t.change, final_line: t.finalLine, agreed_by: t.agreement.map((a) => a.line) }));
+  const short = topics.map((t) => ({ id: t.id, title: t.title, status: t.status, change: t.change, final_line: t.finalLine, agreed_by: t.agreement.map((a) => a.line), look_at: t.holds.filter((h) => h.soft && h.line).map((h) => h.line)[0] }));
   return `Someone sorted the decisions of a meeting. Try to prove them wrong. You didn't do the sorting and nobody minds if you find mistakes.${helper(tl)}
 
 ${DATA}${only ? '\n\nParts with nothing about these topics were cut, marked with “…”.' : ''}
@@ -107,6 +108,7 @@ For each sorted topic, read every line about it from start to end and answer:
 - Does "change" match the last version, with the right numbers, texts and colours?
 - Did anyone speak against it who never came round, or whom only the proposer answered?
 - Does the discussion as a whole show that the group settled on it? Words of agreement, building on it, planning it, splitting the work and an unopposed recap all count. A filler word, silence and a yes to something else don't. Did anyone push back afterwards?
+- A topic with "look_at" is held only because that line sounds like a change of mind. Read the line in its place. Is it about this very topic, and does it change anything? Say so in "suspect". If it's about something else or is only friendly talk, it changes nothing. If you can't tell, it's unsure.
 - Should a topic that is not "finalized" be finalized, because people clearly agreed at the end?
 "right" means you looked and found nothing against it. "wrong" needs the line that shows it. "unsure" when a careful person would ask the team. In "status" give the status you'd choose.
 In "missed", list decisions about the project that no topic covers.`;
@@ -159,7 +161,7 @@ For each change:
 export const BUILT = obj({ status: s({ enum: ['done', 'unclear', 'already'] }), summary: s({ description: 'what changed, one or two sentences a person who doesn’t code understands' }), affects: s({ description: 'what else may look or behave differently because of it, in one plain sentence, or empty when nothing does' }), question: s({ description: 'unclear: the one question to ask. Otherwise empty.' }), options: list(s({ description: 'unclear: the ways to do it, each a short action. Otherwise empty.' })), suggest: s({ description: 'unclear: the option you would choose, word for word from options, or empty' }), suggest_why: s({ description: 'what in the code or the meeting speaks for it, in one short sentence' }) });
 
 export function buildPrompt(item, project, pictures) {
-  const work = { task: item.change, owner_wants_adjusted: item.adjust || undefined, exact_values: item.values.map((v) => ({ name: v.name, value: v.value })), where: where(item), said: item.quotes.map((q) => `${q.speaker}: “${q.quote}”`), answer_from_owner: item.answer || undefined, old_versions_not_to_use: item.earlier.map((e) => e.value) };
+  const work = { task: item.change, owner_wants_adjusted: item.adjust || undefined, exact_values: item.values.map((v) => ({ name: v.name, value: v.value })), where: where(item), said: item.quotes.map((q) => `${q.speaker}: “${q.quote}”`), question_to_owner: item.asked || undefined, answer_from_owner: item.answer || item.said || undefined, owner_adjusted_later: item.wishes && item.wishes.length ? item.wishes : undefined, old_versions_not_to_use: item.earlier.map((e) => e.value) };
   return `Make one agreed change in the project in this folder.
 
 ${fence('TASK', JSON.stringify(work, null, 1))}
@@ -170,7 +172,7 @@ ${item.adjust ? 'The change was already made on this branch. The owner looked at
 - "where" was worked out and checked beforehand. Start there, and change the same thing elsewhere only if the task says so. If the code shows that this place is wrong, answer "unclear".
 - Read the code first and follow the way it's written.${project.guide ? ` The project's own rules are in ${project.guide}.` : ''}
 - Change only what this task needs. No clean-ups, no extras, no new packages.
-- Use exact_values letter for letter.${item.answer ? ' Where "answer_from_owner" says something else, the answer wins.' : ''}
+- Use exact_values letter for letter.${item.answer || item.said ? ' Where "answer_from_owner" says something else, the answer wins. Read it as the reply to "question_to_owner", and don\'t ask the same thing again.' : ''}${item.wishes && item.wishes.length ? ' "owner_adjusted_later" came last, so it wins over everything before it.' : ''}
 - Find every place that must change for the task to be true everywhere, such as texts, styles, tests and translations.
 - Update tests that checked the old behaviour. Never delete, skip or weaken a test for another reason.
 - Don't run git. Don't touch lock files, build settings, CI files or .env files.

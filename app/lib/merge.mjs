@@ -12,7 +12,10 @@ import { home, Meeting, plan, settings } from './work.mjs';
 const oops = (kind, message, more = {}) => Object.assign(new EngineError(kind, message), more);
 const OWN = ['SSH_AUTH_SOCK', 'SSH_AGENT_PID', 'GIT_SSH', 'GIT_SSH_COMMAND', 'GIT_ASKPASS', 'SSH_ASKPASS', 'DISPLAY', 'WAYLAND_DISPLAY', 'DBUS_SESSION_BUS_ADDRESS', 'GNUPGHOME'];
 // Git the way the person would run it: their hooks, their signing, their sign-in.
-async function own(dir, args, { soft, signal } = {}) {
+async function own(dir, args, { soft, signal, root } = {}) {
+  // A hooks folder given as a relative path, as Husky does, is prepared in the project folder
+  // only. In a separate copy half of it is missing, so the hooks run from where they are whole.
+  if (root && root !== dir) { const h = one(await git(root, ['config', '--local', 'core.hooksPath'], { soft: true })); if (h && !path.isAbsolute(h) && !h.startsWith('~') && fs.existsSync(path.join(root, h))) args = ['-c', `core.hooksPath=${path.join(root, h)}`, ...args]; }
   const env = cleanEnv({ GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', ...Object.fromEntries(OWN.filter((k) => process.env[k]).map((k) => [k, process.env[k]])) });
   const r = await start(find('git') || 'git', args, { cwd: dir, timeout: 300000, env, signal, group: true });
   if (r.code !== 0 && !soft) throw oops('git', `Git said: ${(r.err || r.out).trim().split('\n').slice(-3).join(' ').slice(0, 300)}`);
@@ -39,7 +42,10 @@ export function mark(m, commit) {
 export const changesOn = (m) => Object.values((m.run && m.run.items) || {}).filter((i) => i.state === 'done').length;
 // Branches that could be meant by "merge it".
 export const waiting = () => Meeting.list().filter((m) => { const r = m.run; return r && r.state === 'built' && !(r.merged && !r.merged.undone) && changesOn(m) > 0; });
-export const mergedOnes = () => Meeting.list().filter((m) => m.run && m.run.merged && !m.run.merged.undone).sort((a, b) => (a.run.merged.at < b.run.merged.at ? 1 : -1));
+// The newest merge that still stands. A meeting has more than one when a later answer got a
+// branch of its own.
+export const lastMerge = (run) => (run && run.merged && !run.merged.undone ? run.merged : ((run && run.merges) || []).find((x) => !x.undone)) || null;
+export const mergedOnes = () => Meeting.list().filter((m) => lastMerge(m.run)).sort((a, b) => (lastMerge(a.run).at < lastMerge(b.run).at ? 1 : -1));
 
 // Does taking this into main put a site online?
 export function publishes(root, base) {
@@ -118,7 +124,7 @@ async function deliver(ctx, at, commit, { say, signal }) {
   const { root, base, remote, tip } = ctx;
   if (remote) {
     say(`Sending it to ${base}`);
-    const p = await own(at, ['push', '--porcelain', remote, `${commit}:refs/heads/${base}`], { soft: true, signal });
+    const p = await own(at, ['push', '--porcelain', remote, `${commit}:refs/heads/${base}`], { soft: true, signal, root });
     if (p.code !== 0) {
       const text = p.err + p.out;
       // The answer can get lost after the change has arrived, so look before saying it failed.
@@ -178,11 +184,11 @@ export async function merge(m, { say = () => {}, signal, publishOk = false, agai
       say('Trying the merge in a separate copy');
       const title = m.timeline.title;
       if (back) {
-        const v = await own(at, ['revert', '--no-edit', back], { soft: true, signal });
+        const v = await own(at, ['revert', '--no-edit', back], { soft: true, signal, root });
         if (v.code !== 0) { const files = one(await git(at, ['diff', '--name-only', '--diff-filter=U'], { soft: true })).split('\n').filter(Boolean); await git(at, ['revert', '--abort'], { soft: true }); throw oops('conflict', `Someone else changed the same lines${files.length ? ' in ' + files.slice(0, 4).join(', ') : ''} since it was undone. I don’t guess which version is right, so nothing was merged.`, { files }); }
       }
       const same = back && (await isOn(root, run.head, tip));
-      const r = same ? { code: 0 } : await own(at, ['merge', '--no-ff', '-m', `Merge ${run.branch}`, '-m', `${n} ${n === 1 ? 'change' : 'changes'} agreed in “${title.slice(0, 80)}”:\n\n${plan(m).filter((i) => run.items[i.id] && run.items[i.id].state === 'done').map((i) => '- ' + i.title).join('\n')}`, run.head], { soft: true, signal });
+      const r = same ? { code: 0 } : await own(at, ['merge', '--no-ff', '-m', `Merge ${run.branch}`, '-m', `${n} ${n === 1 ? 'change' : 'changes'} agreed in “${title.slice(0, 80)}”:\n\n${plan(m).filter((i) => run.items[i.id] && run.items[i.id].state === 'done').map((i) => '- ' + i.title).join('\n')}`, run.head], { soft: true, signal, root });
       if (r.code !== 0) {
         const files = one(await git(at, ['diff', '--name-only', '--diff-filter=U'], { soft: true })).split('\n').filter(Boolean);
         await git(at, ['merge', '--abort'], { soft: true });
@@ -190,6 +196,8 @@ export async function merge(m, { say = () => {}, signal, publishOk = false, agai
         throw oops('hook', `Git refused the merge, so nothing was changed. ${(r.err || r.out).trim().split('\n').pop().slice(0, 200)}`);
       }
       const commit = one(await git(at, ['rev-parse', 'HEAD'], { soft: true }));
+      // Merged as one squashed commit online, for example: there is nothing left to bring in.
+      if (!back && (await git(at, ['diff', '--quiet', tip, 'HEAD'], { soft: true })).code === 0) return { ...done(tip, { found: true }), already: true };
       const old = await tested(at, root, run, { say, signal });
       if (one(await git(at, ['rev-parse', 'HEAD'], { soft: true })) !== commit) throw oops('hook', 'The project’s checks made commits of their own, so nothing was merged.');
       const d = await deliver(ctx, at, commit, { say, signal });
@@ -203,29 +211,32 @@ export async function merge(m, { say = () => {}, signal, publishOk = false, agai
 
 export async function undoMerge(m, { say = () => {}, signal, publishOk = false, again = true } = {}) {
   const run = m.run;
-  if (!run || !run.merged || run.merged.undone) throw oops('order', 'There’s no merge to undo.');
-  if (run.merged.found) throw oops('order', 'This branch was merged outside this app, so I don’t undo it.');
-  const pub = publishes(run.root, run.merged.into);
-  if (pub && !publishOk) throw oops('publish', `Undoing it on ${run.merged.into} will probably change the site online too, because ${pub.why}.`);
+  const last = lastMerge(run);
+  if (!last) throw oops('order', 'There’s no merge to undo.');
+  if (last.found) throw oops('order', 'This branch was merged outside this app, so I don’t undo it.');
+  const pub = publishes(run.root, last.into);
+  if (pub && !publishOk) throw oops('publish', `Undoing it on ${last.into} will probably change the site online too, because ${pub.why}.`);
   const ctx = await prepare(m, { say, signal });
   const { root, tip } = ctx;
-  if (!(await isOn(root, run.merged.commit, tip))) throw oops('gone', 'That merge isn’t on the branch any more.');
+  if (!(await isOn(root, last.commit, tip))) throw oops('gone', 'That merge isn’t on the branch any more.');
   try {
     return await inCopy(m, root, tip, async (at) => {
       say('Trying to undo it in a separate copy');
       // A second merge may consist of two commits, the first of which put back an earlier undo.
-      const { commit: c, single, with: first } = run.merged;
-      let r = await own(at, single ? ['revert', '--no-edit', c] : ['revert', '--no-edit', '-m', '1', c], { soft: true, signal });
-      if (r.code === 0 && first) { r = await own(at, ['revert', '--no-edit', first], { soft: true, signal }); if (r.code === 0) { await git(at, ['reset', '--soft', tip]); r = await own(at, ['commit', '--quiet', '-m', `Undo the merge of ${run.branch}`], { soft: true, signal }); } }
+      const { commit: c, single, with: first } = last;
+      let r = await own(at, single ? ['revert', '--no-edit', c] : ['revert', '--no-edit', '-m', '1', c], { soft: true, signal, root });
+      if (r.code === 0 && first) { r = await own(at, ['revert', '--no-edit', first], { soft: true, signal, root }); if (r.code === 0) { await git(at, ['reset', '--soft', tip]); r = await own(at, ['commit', '--quiet', '-m', `Undo the merge of ${last.branch || run.branch}`], { soft: true, signal, root }); } }
       if (r.code !== 0) { await git(at, ['revert', '--abort'], { soft: true }); throw oops('depends', 'Later work changed the same lines, so it can’t be undone by itself. Nothing was changed.'); }
       const commit = one(await git(at, ['rev-parse', 'HEAD'], { soft: true }));
       try { await tested(at, root, run, { say, signal }); } catch (e) { if (e.kind !== 'tests') throw e; throw oops('depends', 'Without these changes the project’s checks fail, so later work probably depends on them. Nothing was changed.', { tail: e.tail }); }
       const d = await deliver(ctx, at, commit, { say, signal });
       const now = m.run;
-      now.merged = { ...now.merged, undone: { commit, at: new Date().toISOString(), behind: d.behind } };
-      now.checked = null; // merging it again needs a fresh look
+      const undone = { commit, at: new Date().toISOString(), behind: d.behind };
+      if (now.merged && now.merged.commit === c) { now.merged = { ...now.merged, undone }; now.checked = null; m.run = now; return now.merged; } // merging it again needs a fresh look
+      now.merges = (now.merges || []).map((x) => (x.commit === c ? { ...x, undone } : x));
+      for (const r of Object.values(now.items)) if (r.state === 'merged' && r.by === c) Object.assign(r, { state: 'undone', elsewhere: true });
       m.run = now;
-      return now.merged;
+      return { ...last, undone };
     });
   } catch (e) {
     if (e.kind === 'moved' && again) return undoMerge(m, { say, signal, publishOk, again: false });

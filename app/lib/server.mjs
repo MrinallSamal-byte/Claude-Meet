@@ -15,7 +15,7 @@ import { clock, story } from './timeline.mjs';
 import { gather, recall } from './recall.mjs';
 import { Hub } from './hub.mjs';
 import { joins, putJoin, removeJoin } from './joins.mjs';
-import { head, latest, mark, merge, publishes, request, undoMerge } from './merge.mjs';
+import { head, latest, lastMerge, mark, merge, publishes, request, undoMerge } from './merge.mjs';
 import { make, markdown, svg, unmake } from './made.mjs';
 
 const UI = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'ui');
@@ -51,7 +51,7 @@ export async function serve({ port = 0, demo = null, hub: set = {} } = {}) {
     const abort = new AbortController();
     const mine = (job = { meeting: meeting.id, step, say: 'Starting', error: null, done: false, abort });
     return fn({ say: (s) => (mine.say = s), signal: abort.signal, use: uses(), wish: W.settings() })
-      .catch((e) => { mine.error = { kind: e.kind || 'failed', message: e.message }; if (!e.kind) console.error(e); })
+      .catch((e) => { mine.error = { kind: e.kind || 'failed', message: e.message, tail: e.tail ? String(e.tail).slice(-1500) : undefined }; if (!e.kind) console.error(e); })
       .finally(() => { mine.done = true; });
   }
 
@@ -87,7 +87,7 @@ export async function serve({ port = 0, demo = null, hub: set = {} } = {}) {
   const view = (m) => {
     const tl = m.timeline;
     const s = m.sorted;
-    return { id: m.id, title: tl.title, startedAt: tl.startedAt, people: tl.people, heard: tl.heard, names: m.names, told: tl.told, stage: stage(m), lines: tl.lines.map((l) => ({ ...l, at: (l.approx ? '~' : '') + clock(l.t) })), pictures: Object.keys(tl.pictures), sorted: s && { by: s.by, secondLook: s.secondLook, loose: s.loose, warned: s.warned, jobs: s.jobs || [], summary: s.summary || '', alone: !!s.alone }, used: tally(m), estimate: s ? null : guess(m), made: m.made.map((d) => ({ ...d, svg: d.kind === 'diagram' ? svg(d) : undefined, markdown: markdown(d) })), teamText: s && teamText(m), review: s && review(m), summary: s && summary(m), answers: m.answers, unsaid: m.timeline.unsaid || [], publishes: m.run && m.run.state === 'built' ? (publishes(m.run.root, m.run.baseBranch) || {}).why || '' : '', moved: !!(m.run && m.run.state === 'built' && fs.existsSync(m.run.root) && head(m.run) !== m.run.head), run: m.run && { ...m.run, state: stage(m) === 'paused' ? 'paused' : m.run.state, folder: undefined, before: m.run.before && Object.fromEntries(Object.entries(m.run.before).map(([k, v]) => [k, { ok: v.ok, why: v.why, tail: v.ok ? '' : v.tail.slice(-3000) }])), items: undefined } };
+    return { id: m.id, title: tl.title, startedAt: tl.startedAt, people: tl.people, heard: tl.heard, names: m.names, told: tl.told, stage: stage(m), lines: tl.lines.map((l) => ({ ...l, at: (l.approx ? '~' : '') + clock(l.t) })), pictures: Object.keys(tl.pictures), sorted: s && { by: s.by, secondLook: s.secondLook, loose: s.loose, warned: s.warned, jobs: s.jobs || [], summary: s.summary || '', alone: !!s.alone }, used: tally(m), estimate: s ? null : guess(m), made: m.made.map((d) => ({ ...d, svg: d.kind === 'diagram' ? svg(d) : undefined, markdown: markdown(d) })), teamText: s && teamText(m), review: s && review(m), summary: s && summary(m), answers: m.answers, unsaid: m.timeline.unsaid || [], merged: m.run && lastMerge(m.run), publishes: m.run && m.run.state === 'built' ? (publishes(m.run.root, m.run.baseBranch) || {}).why || '' : '', places: m.places && { folder: path.join(m.places.root, m.places.sub || '') }, moved: !!(m.run && m.run.state === 'built' && fs.existsSync(m.run.root) && head(m.run) !== m.run.head), run: m.run && { ...m.run, state: stage(m) === 'paused' ? 'paused' : m.run.state, folder: path.join(m.run.root, m.run.sub || ''), before: m.run.before && Object.fromEntries(Object.entries(m.run.before).map(([k, v]) => [k, { ok: v.ok, why: v.why, later: v.later, tail: v.ok ? '' : String(v.tail || '').slice(-3000) }])), items: undefined } };
   };
 
   const need = () => { if (!hub) throw new Error('The demo doesn’t join calls.'); return hub; };
@@ -122,7 +122,7 @@ export async function serve({ port = 0, demo = null, hub: set = {} } = {}) {
       const m = get(id);
       const all = m.answers;
       if (!answer) delete all[item];
-      else if (['build', 'skip'].includes(answer.do)) { const was = all[item] || {}; all[String(item).slice(0, 8)] = { do: answer.do, text: String(answer.text ?? was.text ?? '').slice(0, 1500), where: String(answer.where ?? was.where ?? '').slice(0, 600), ...(answer.anyway || was.anyway ? { anyway: true } : {}), ...(answer.again || was.again ? { again: Number(answer.again || was.again) } : {}) }; }
+      else if (['build', 'skip'].includes(answer.do)) { const was = all[item] || {}; all[String(item).slice(0, 8)] = { do: answer.do, text: String(answer.text ?? was.text ?? '').slice(0, 1500), where: String(answer.where ?? was.where ?? '').slice(0, 600), ...(answer.anyway || was.anyway ? { anyway: true } : {}), ...(answer.twice || was.twice ? { twice: true } : {}), ...(answer.again || was.again ? { again: Number(answer.again || was.again) } : {}) }; }
       m.answers = all;
       if (answer && answer.where) { const it = m.sorted && m.sorted.items.find((x) => x.id === item); const root = (m.places && m.places.root) || (m.run && m.run.root); const words = it && it.place && (it.place.words || it.place.page); if (root && words) W.remember({ place: { project: root, words, where: String(answer.where).slice(0, 300) } }); }
       return view(m);
@@ -137,7 +137,7 @@ export async function serve({ port = 0, demo = null, hub: set = {} } = {}) {
     unmake: ({ id, made }) => { unmake(get(id), String(made)); return {}; },
     project: async ({ folder }) => {
       const p = await inspect(String(folder || '').trim().replace(/^~(?=[\\/]|$)/, os.homedir()));
-      if (p.ok) W.saveSettings({ projects: [p.root, ...W.settings().projects.filter((x) => x !== p.root)].slice(0, 8) });
+      if (p.ok) W.saveSettings({ projects: [p.folder, ...W.settings().projects.filter((x) => x !== p.folder)].slice(0, 8) });
       return p;
     },
     locate: ({ id, folder }) => { const m = get(id); start(m, 'locate', (o) => W.locate(m, folder, o)); return {}; },
@@ -149,7 +149,7 @@ export async function serve({ port = 0, demo = null, hub: set = {} } = {}) {
     },
     build: ({ id, folder }) => { const m = get(id); start(m, 'build', async (o) => { await W.build(m, folder, o); await W.audit(m, o); await W.pictures(m, o); }); return {}; },
     adopt: ({ id }) => { const m = get(id); start(m, 'audit', async (o) => { await W.adopt(m, o); await W.pictures(m, o); }); return {}; },
-    rebuild: ({ id }) => { const m = get(id); start(m, 'build', async (o) => { await W.build(m, m.run.root, { ...o, fresh: await latest(m, o) }); await W.audit(m, o); await W.pictures(m, o); }); return {}; },
+    rebuild: ({ id }) => { const m = get(id); start(m, 'build', async (o) => { await W.build(m, path.join(m.run.root, m.run.sub || ''), { ...o, fresh: await latest(m, o) }); await W.audit(m, o); await W.pictures(m, o); }); return {}; },
     audit: ({ id }) => { const m = get(id); start(m, 'audit', (o) => W.audit(m, o)); return {}; },
     stop: () => { if (job && !job.done) job.abort.abort(); return {}; },
     remove: ({ id }) => {
@@ -194,7 +194,7 @@ export async function serve({ port = 0, demo = null, hub: set = {} } = {}) {
         return send(200, fs.readFileSync(path.join(UI, name)), TYPES[path.extname(name)]);
       }
       const given = Buffer.from(String(req.headers['x-teammate'] || ''));
-      if (given.length !== token.length || !crypto.timingSafeEqual(given, Buffer.from(token))) return send(401, { error: 'Open the page from the app again.' });
+      if (given.length !== token.length || !crypto.timingSafeEqual(given, Buffer.from(token))) return send(401, { error: 'The app was started again since this page was opened. Use the page it opened then.' });
       const [, , what, id, extra] = url.pathname.split('/').map(decodeURIComponent);
       if (req.method === 'GET') {
         if (what === 'state') return send(200, { demo: !!demo, extension: path.join(UI, '..', '..', 'extension'), engines, use: uses(), settings: W.settings(), hub: hub && hub.view(), remembered: W.remembered(), limits: W.limits(), job: job && { ...job, abort: undefined }, downloads: downloads(), git, meetings: W.Meeting.list().map(line).filter(Boolean).sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1)) });

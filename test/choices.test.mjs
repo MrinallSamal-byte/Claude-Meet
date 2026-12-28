@@ -69,7 +69,7 @@ test('a change that waits on another branch becomes a question first', async () 
   const row = review(m).open.find((i) => i.id === 'D3'); assert.equal(row.kind, 'twice'); assert.match(row.question, /green-button/);
   await W.build(m, p.dir, { use: both });
   assert.equal(state(m.run, 'D3'), 'question'); assert.equal(state(m.run, 'D1'), 'done');
-  m.answers = { D3: { do: 'build', text: '', anyway: true } };
+  m.answers = { D3: { do: 'build', text: '', twice: true } };
   await W.build(m, p.dir, { use: both }); assert.equal(state(m.run, 'D3'), 'done');
 });
 test('corrected names come back in the next meeting, and can be removed', async () => {

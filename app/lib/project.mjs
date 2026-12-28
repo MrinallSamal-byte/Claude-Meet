@@ -70,7 +70,7 @@ export async function inspect(dir) {
   if (!who[0] || !who[1]) return { ok: false, why: 'Git doesn’t know your name yet. Set user.name and user.email, so the commits carry your name.' };
   const sub = path.relative(fs.realpathSync(root), fs.realpathSync(dir)).split(path.sep).join('/');
   return {
-    ok: true, root, sub, name: path.basename(root), head: head.out.trim(), branch,
+    ok: true, root, sub, folder: sub ? path.join(root, sub) : root, name: path.basename(root), head: head.out.trim(), branch,
     unsaved: (await git(root, ['status', '--porcelain'])).split('\n').filter(Boolean).length,
     checks: checksFor(root, root, sub),
     guide: ['CLAUDE.md', 'AGENTS.md', 'GEMINI.md', 'CONTRIBUTING.md'].find((f) => fs.existsSync(path.join(root, f))) || null,
@@ -112,10 +112,11 @@ export async function openCopy(root, at, branch, from) {
   await lend(root, at);
 }
 // Installed packages aren't in Git. Copy them, so a change can't reach the originals.
-export async function lend(root, at) {
+export async function lend(root, at, again = false) {
   const dirs = (await git(root, ['ls-files', '-z', '--', 'package.json', '*/package.json'], { soft: true })).out.split('\0').filter((f) => f && !/(^|\/)node_modules\//.test(f)).map((f) => path.posix.dirname(f)).slice(0, 200);
   for (const rel of [...new Set(['.', ...dirs])].map((d) => path.join(d, 'node_modules'))) {
     const to = path.join(at, rel);
+    if (again) fs.rmSync(to, { recursive: true, force: true });
     if (fs.existsSync(path.join(root, rel)) && !fs.existsSync(to) && fs.existsSync(path.dirname(to))) fs.cpSync(path.join(root, rel), to, { recursive: true, verbatimSymlinks: true, mode: fs.constants.COPYFILE_FICLONE });
   }
 }
@@ -137,6 +138,23 @@ export async function tidy(dir) {
   // Ignored files too, or something written there would quietly be part of the next run.
   const left = (await git(dir, ['ls-files', '-z', '-o', '-i', '--exclude-standard', '--directory'], { soft: true })).out.split('\0').filter((f) => f && !/(^|\/)node_modules(\/|$)/.test(f));
   for (const f of left) fs.rmSync(path.join(dir, f), { recursive: true, force: true });
+}
+// Did somebody change an installed package? Those aren't in Git, so nothing else would show it,
+// and tests would pass here that fail everywhere else. Only what's newer than "since" counts.
+export function packagesTouched(root, since) {
+  const seen = [];
+  const look = (d, name, depth) => {
+    let list = [];
+    try { list = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of list) {
+      if (seen.length > 3) return;
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) { if (depth === 0 && e.name.startsWith('.')) continue; if (depth < 12) look(p, name && !name.startsWith('@') ? name : name ? `${name}/${e.name}` : e.name, depth + 1); } else if (e.isFile()) { let t = 0; try { t = fs.lstatSync(p).mtimeMs; } catch {} if (t > since && !seen.includes(name)) seen.push(name); }
+    }
+  };
+  const find = (d, depth) => { let list = []; try { list = fs.readdirSync(d, { withFileTypes: true }); } catch { return; } for (const e of list) if (e.isDirectory()) { if (e.name === 'node_modules') look(path.join(d, e.name), '', 0); else if (depth < 4 && !e.name.startsWith('.')) find(path.join(d, e.name), depth + 1); } };
+  find(root, 0);
+  return seen.filter(Boolean);
 }
 // The copy's own link to the project. An edit there could make Git run something.
 export function seal(dir) {
@@ -183,7 +201,7 @@ export const removedLines = (diff) => {
 const isTest = (f) => /(^|\/)(tests?|__tests__|spec|e2e)\/|\.(test|spec)\.\w+$|_test\.\w+$|(^|\/)test_\w+\.py$/i.test(f);
 
 // Files and edits a meeting may never cause without the person looking.
-const TOOLS = /(^|\/)(Procfile|vercel\.json|netlify\.toml|render\.yaml|fly\.toml|firebase\.json|\.gitattributes|\.gitmodules|\.pre-commit-config\.yaml|lefthook\.ya?ml|Jenkinsfile|(azure|bitbucket)-pipelines\.yml|\.eslintrc[^/]*|\.babelrc[^/]*|\.cursorrules|conftest\.py|setup\.py|manage\.py|(gulp|grunt|rake)file[^/]*|(?!tailwind)[\w-]+\.config\.[cm]?[jt]s)$/i;
+const TOOLS = /(^|\/)(?:\.githooks|\.cursor)\/|(^|\/)(?:migrations?|migrate)\/.*\.(?:sql|js|ts|py|rb)$|(^|\/)(Procfile|vercel\.json|netlify\.toml|render\.yaml|fly\.toml|firebase\.json|\.gitattributes|\.gitmodules|\.pre-commit-config\.yaml|lefthook\.ya?ml|Jenkinsfile|(azure|bitbucket)-pipelines\.yml|\.eslintrc[^/]*|\.babelrc[^/]*|\.cursorrules|conftest\.py|setup\.py|manage\.py|requirements[\w.-]*\.txt|pyproject\.toml|setup\.cfg|Pipfile|Cargo\.toml|build\.rs|go\.mod|Gemfile|composer\.json|\.travis\.yml|wrangler\.(?:toml|jsonc?)|app\.ya?ml|tsconfig[\w.-]*\.json|(gulp|grunt|rake)file[^/]*|(?!tailwind)[\w-]+\.config\.[cm]?[jt]s)$/i;
 // "why" holds for good. "ask" lists files that run as part of the project's tools: the
 // person may allow those.
 export async function guard(dir) {

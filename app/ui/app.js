@@ -37,15 +37,18 @@ let editing = null; // a saved meeting being edited
 const opened = new Set();
 
 // Runs something, shows what went wrong, and draws again.
-const go = (fn) => async (e) => { const b = e && e.currentTarget; if (b && 'disabled' in b) b.disabled = true; try { problem = ''; await fn(e); } catch (x) { problem = x.message; await draw(); } finally { if (b && b.isConnected) b.disabled = false; } };
+let held = null; // where the keyboard was before the pressed button was switched off
+const go = (fn) => async (e) => { const b = e && e.currentTarget; if (b && b === document.activeElement) held = spot(b); if (b && 'disabled' in b) b.disabled = true; try { problem = ''; await fn(e); } catch (x) { problem = x.message; await draw(); } finally { if (b && b.isConnected) b.disabled = false; } };
 const button = (label, fn, props = {}) => el('button', { textContent: label, ...props, onclick: go(fn) });
 const link = (label, fn) => button(label, fn, { className: 'link' });
 const show = (v, id) => async () => { view = v; if (id !== undefined) here = id; editing = null; scrollTo(0, 0); await draw(); main.focus({ preventScroll: true }); };
 // Drawing again keeps the keyboard where it was.
 const nameOf = (n) => n.getAttribute('aria-label') || n.textContent || n.placeholder;
+const spot = (a) => [a.tagName, nameOf(a), (a.closest('.row') || main).querySelector('b')?.textContent];
 function page(...kids) {
   const a = main.contains(document.activeElement) && document.activeElement !== main ? document.activeElement : null;
-  const was = a && [a.tagName, nameOf(a), (a.closest('.row') || main).querySelector('b')?.textContent];
+  const was = a ? spot(a) : document.activeElement === document.body || document.activeElement === main ? held : null;
+  held = null;
   main.replaceChildren(...kids.flat(4).filter(Boolean));
   if (!was) return;
   const same = [...main.querySelectorAll(was[0])].filter((n) => nameOf(n) === was[1]);
@@ -80,7 +83,7 @@ function limitNote() {
 // ---- first page -----------------------------------------------------------------------
 
 const STAGE = { new: 'Not sorted yet', sorted: 'Sorted', running: 'Working', paused: 'Paused', built: 'Built', done: '' };
-const stageOf = (m) => (m.stage === 'done' && m.summary ? (m.summary.open ? many(m.summary.open, 'question') + ' for you' : m.summary.merged ? 'Merged' : 'Ready to review') : STAGE[m.stage]);
+const stageOf = (m) => (m.stage === 'done' && m.summary ? (m.summary.open ? many(m.summary.open, 'question') + ' for you' : m.summary.merged ? 'Merged' : m.summary.built ? 'Ready to review' : 'Nothing built') : STAGE[m.stage]);
 
 function home() {
   const fresh = state.downloads;
@@ -174,7 +177,7 @@ function openRow(m, i) {
   const a = m.answers[i.id];
   const isNo = (o) => o === i.none || plainNo(o);
   const isWhere = i.kind === 'where';
-  const give = (t) => (i.kind === 'twice' ? { do: 'build', text: i.answer || i.change, anyway: true } : isWhere ? { do: 'build', text: i.answer || i.change, where: t } : { do: 'build', text: t });
+  const give = (t) => (i.kind === 'twice' ? { do: 'build', text: i.answer || i.change, twice: true } : isWhere ? { do: 'build', text: i.answer || i.change, where: t } : { do: 'build', text: t });
   const field = el('input', { type: 'text', value: isWhere ? i.whereAnswer : a && a.do === 'build' && !i.options.includes(a.text) ? a.text : '', placeholder: isWhere ? 'For example: the price on the menu page' : 'Say it in your own words', 'aria-label': 'Your answer for ' + i.title });
   field.addEventListener('change', go(async () => { if (field.value.trim()) { await api('answer', { id: m.id, item: i.id, answer: give(field.value.trim()) }); await draw(); } }));
   const head = i.kind === 'broke' ? `This broke ${i.failed.join(' and ')}, so it isn’t on the branch.` : i.kind === 'held' ? i.why.join(' ') : i.question || i.change;
@@ -186,7 +189,7 @@ function openRow(m, i) {
     i.suggest && soft(`Suggested: ${i.suggest}.${i.suggestWhy ? ' ' + i.suggestWhy : ''}`),
     el('div', { className: 'opts' }, options.map((o) => button(o, answer(m, i, isNo(o) ? { do: 'skip' } : give(o)), { 'aria-pressed': String(!!a && a.text === o) })), !options.length && !isWhere && i.change && (i.ask ? button('Allow it', answer(m, i, { do: 'build', text: i.answer, anyway: true })) : button(i.kind === 'question' ? 'Build it' : 'Try again', answer(m, i, { do: 'build', text: i.kind === 'question' ? '' : i.answer, again: i.kind === 'question' ? undefined : Date.now() }))), !options.some(isNo) && button('Leave it out', answer(m, i, { do: 'skip' })), i.kind !== 'twice' && !own && button('Something else', () => { opened.add('own' + i.id); box.classList.remove('hide'); field.focus(); })),
     box,
-    isWhere && i.whereAnswer && soft('Your answer is used when you press the button below.'),
+    i.will && soft(`${a && a.anyway && i.ask ? 'You allowed it. It’s built' : 'Your answer is used'} when you press the button below.`),
     i.kind === 'broke' && i.tail && more('tail' + i.id, 'What failed', () => el('div', { className: 'code' }, el('code', { textContent: i.tail.slice(-1500), style: 'white-space:pre-wrap' }))),
     i.lines && more('code' + i.id, 'The code', () => allLines(i.lines)),
     why(m, i));
@@ -211,27 +214,38 @@ function builtRow(m, i) {
     why(m, i));
 }
 
-function chooser(m, n) {
+function chooser(m, n, strong) {
   const known = state.settings.projects;
-  const located = m.review.open.some((i) => i.where);
-  const field = el('input', { type: 'text', value: project ? project.root : known[0] || '', placeholder: 'Path to the project folder', 'aria-label': 'Project folder', list: 'known' });
+  const located = !!m.run || m.review.open.some((i) => i.where);
+  const src = m.run || m.places;
+  // Once something is built, the rest belongs in the same project.
+  const fixed = !!m.run && !opened.has('folder');
+  const field = el('input', { type: 'text', value: project && project.for === m.id ? project.folder : src ? src.folder : known[0] || '', placeholder: 'Path to the project folder', 'aria-label': 'Project folder', list: 'known' });
   const info = soft('');
-  const press = el('button', { className: 'main', textContent: located ? `Build ${many(n, 'change')}` : `Find the ${n === 1 ? 'place' : 'places'} in the code`, disabled: true });
+  const press = el('button', { className: strong ? 'main' : '', textContent: located ? `Build ${many(n, 'change')}` : `Find the ${n === 1 ? 'place' : 'places'} in the code`, disabled: true });
   const look = async () => {
     if (!field.value.trim()) return;
-    project = await api('project', { folder: field.value });
+    project = { ...(await api('project', { folder: field.value })), for: m.id };
     info.className = project.ok ? 'soft' : 'look';
     info.textContent = project.ok ? `${project.name}${project.sub ? `, ${project.sub}` : ''}, from ${project.branch}.${project.checks.length ? '' : ' It has no tests, so changes can’t be tested.'}${project.unsaved ? ` ${many(project.unsaved, 'file')} not committed yet, which the new branch won’t include.` : ''}` : project.why;
     press.disabled = !project.ok || !n;
   };
   field.addEventListener('change', go(look));
-  press.addEventListener('click', go(async () => { await look(); if (project.ok) { await api(located ? 'build' : 'locate', { id: m.id, folder: project.root }); await draw(); } }));
+  press.addEventListener('click', go(async () => { await look(); if (project.ok) { await api(located ? 'build' : 'locate', { id: m.id, folder: project.folder }); await draw(); } }));
   look().catch(() => {});
-  return el('div', { className: 'end' }, el('label', { className: 'field' }, el('span', { textContent: 'Project folder' }), field), el('datalist', { id: 'known' }, known.map((k) => el('option', { value: k }))), info, el('div', { className: 'acts', style: 'margin-top:14px' }, press, text('span', 'soft', located ? 'On a new branch. Your own folder isn’t touched.' : 'Nothing is edited yet.')));
+  return el('div', { className: 'end' }, !fixed && el('label', { className: 'field' }, el('span', { textContent: 'Project folder' }), field), el('datalist', { id: 'known' }, known.map((k) => el('option', { value: k }))), info, fixed && project && project.for === m.id && !project.ok && link('Choose another folder', async () => { opened.add('folder'); await draw(); }), el('div', { className: 'acts', style: 'margin-top:14px' }, press, text('span', 'soft', located ? 'On a new branch. Your own folder isn’t touched.' : 'Nothing is edited yet.')));
 }
 
 // The last step: checked, then merged, here or by a message.
-function merging(m) {
+function merging(m, strong) {
+  const r = m.run;
+  const first = r && r.state === 'built' && m.merged && !(r.merged && r.merged.commit === m.merged.commit) && !m.merged.found ? m.merged : null;
+  const prior = first && el('p', { className: 'soft', style: 'margin-top:14px' }, `An earlier part was merged into ${first.into}, ${day(first.at)}. `, link('Undo that merge', async () => { await api('unmerge', { id: m.id, publishOk: !!m.publishes }); await draw(); }));
+  const now = mergingNow(m, strong);
+  return now || prior ? [now, prior] : null;
+}
+function mergingNow(m, strong) {
+  const top = strong ? 'main' : '';
   const r = m.run;
   if (!r || r.state !== 'built' || !r.audit || !m.review.built.some((i) => i.commit)) return null;
   const g = r.merged;
@@ -240,11 +254,12 @@ function merging(m) {
   const paired = state.hub && state.hub.telegram.paired;
   if (g && !g.undone) return el('div', { className: 'end' }, el('p', { textContent: `Merged into ${g.into}${g.remote ? ' and sent online' : ''}, ${day(g.at)}.` }), g.behind && soft(`Your own folder is one step behind. Pull when you like.`), g.packs && soft('The packages changed, so run npm install before you start it again.'), e && text('div', 'note', e.message), !g.found && el('div', { className: 'acts', style: 'margin-top:14px' }, button('Undo the merge', async () => { await api('unmerge', { id: m.id, publishOk: !!(e && e.kind === 'publish') }); await draw(); })));
   const ok = r.checked && r.checked.commit === r.head;
-  if (m.moved) return el('div', { className: 'end' }, el('div', { className: 'note plain' }, `Somebody changed ${r.branch} outside this app.`), el('div', { className: 'acts', style: 'margin-top:14px' }, button('Check it as it is now', async () => { await api('adopt', { id: m.id }); await draw(); }, { className: 'main' })));
-  if (!ok) return el('div', { className: 'end' }, el('div', { className: 'acts', style: 'margin-top:0' }, button('I’ve checked these changes', async () => { await api('checked', { id: m.id, commit: r.head }); await draw(); }, { className: 'main' }), text('span', 'soft', `Then you can merge them into ${r.baseBranch}.`)));
+  if (m.moved) return el('div', { className: 'end' }, el('div', { className: 'note plain' }, `Somebody changed ${r.branch} outside this app.`), el('div', { className: 'acts', style: 'margin-top:14px' }, button('Check it as it is now', async () => { await api('adopt', { id: m.id }); await draw(); }, { className: top })));
+  if (!ok) return el('div', { className: 'end' }, el('div', { className: 'acts', style: 'margin-top:0' }, button('I’ve checked these changes', async () => { await api('checked', { id: m.id, commit: r.head }); await draw(); }, { className: top }), text('span', 'soft', `Then you can merge them into ${r.baseBranch}.`)));
   const publish = m.publishes ? `This will probably put the site online, because ${m.publishes}.` : '';
-  return el('div', { className: 'end' }, e && text('div', 'note', e.message), mine && mine.request && el('div', { className: 'note plain' }, mine.request.url ? ['The branch is online. ', el('a', { href: mine.request.url, target: '_blank', rel: 'noreferrer', textContent: mine.request.opened ? 'See the request' : 'Open the request' })] : `The branch ${r.branch} is online.`),
-    el('div', { className: 'acts', style: 'margin-top:0' }, e && e.kind === 'protected' ? button('Open a request for review', async () => { await api('request', { id: m.id }); await draw(); }, { className: 'main' }) : e && e.kind === 'conflict' ? button(`Build again on the latest ${r.baseBranch}`, async () => { await api('rebuild', { id: m.id }); await draw(); }, { className: 'main' }) : button(`Merge into ${r.baseBranch}`, async () => { await api('merge', { id: m.id, publishOk: !!publish }); await draw(); }, { className: 'main' }), text('span', 'soft', publish || (paired ? 'Or send “merge it” on Telegram.' : 'The tests run once more before anything is merged.'))));
+  const sent = mine && mine.request;
+  return el('div', { className: 'end' }, e && text('div', 'note', e.message), e && e.tail && more('mergetail', 'What failed', () => el('div', { className: 'code' }, el('code', { textContent: e.tail, style: 'white-space:pre-wrap' }))), sent && el('div', { className: 'note plain' }, mine.request.url ? ['The branch is online. ', el('a', { href: mine.request.url, target: '_blank', rel: 'noreferrer', textContent: mine.request.opened ? 'See the request' : 'Open the request' })] : `The branch ${r.branch} is online.`),
+    el('div', { className: 'acts', style: 'margin-top:0' }, e && e.kind === 'protected' ? button('Open a request for review', async () => { await api('request', { id: m.id }); await draw(); }, { className: top }) : e && ['conflict', 'tests'].includes(e.kind) ? button(`Build again on the latest ${r.baseBranch}`, async () => { await api('rebuild', { id: m.id }); await draw(); }, { className: top }) : button(sent ? 'It’s merged online' : `Merge into ${r.baseBranch}`, async () => { await api('merge', { id: m.id, publishOk: !!publish }); await draw(); }, { className: sent ? '' : top }), text('span', 'soft', sent ? 'Press this after it was merged there.' : e && e.kind === 'tests' ? 'Nothing was merged.' : publish || (paired ? 'Or send “merge it” on Telegram.' : 'The tests run once more before anything is merged.'))));
 }
 
 function documents(m) {
@@ -283,10 +298,14 @@ async function meeting() {
   // What was unticked stays in its place until something is built.
   const off = r && !run ? r.left.filter((i) => i.label === 'You left it out' && i.sorted === 'finalized').map((i) => ({ ...i, kind: 'off' })) : [];
   const left = r ? r.left.filter((i) => !off.some((o) => o.id === i.id)) : [];
-  const red = run && run.before ? Object.entries(run.before).filter(([, b]) => !b.ok).map(([k, b]) => (b.why === 'time' ? `${k} didn’t finish` : `${k} failed`)) : [];
+  const red = run && run.before ? Object.entries(run.before).filter(([, b]) => !b.ok && !b.later).map(([k, b]) => (b.why === 'time' ? `${k} didn’t finish` : `${k} failed`)) : [];
   const ask = kind((i) => i.kind !== 'ready' && i.kind !== 'waiting');
-  const wheres = ask.filter((i) => ['where', 'how'].includes(i.kind)).length;
   const s = m.summary;
+  const n = ready.length + wait.filter((i) => !i.blocked).length + ask.filter((i) => i.will).length;
+  const unseen = audit && !audit.reviewError && r.built.some((i) => i.unseen);
+  const bad = left.filter((i) => i.ok === false);
+  const later = run && run.before ? Object.keys(run.before).filter((k) => run.before[k].later) : [];
+  const next = run && run.state === 'built' && !busy && (!audit || unseen || audit.reviewError);
   const headline = !r ? null : audit ? `${many(s.built, 'change')} built${s.look ? `, ${s.look} to look at` : audit.clean && s.built ? ' and checked by AI' : ''}${s.open ? `, ${many(s.open, 'question')} for you` : ''}.` : `${many(ready.length + wait.length, 'change')} agreed${ask.length ? `, ${many(ask.length, 'question')} for you` : ''}.`;
   const section = (title, list, row) => list.length > 0 && [el('h2', { textContent: title }), el('div', { className: 'rows' }, list.map((i) => row(m, i)))];
   const err = mine && mine.done && mine.error && mine.error.kind !== 'stopped' && mine.step !== 'merge' ? mine.error : null;
@@ -297,31 +316,32 @@ async function meeting() {
     headline && text('p', 'lead', headline),
     m.sorted && m.sorted.alone && soft('You were alone in this call, so nothing counts as agreed yet. Choose what to build.'),
     red.length > 0 && soft(`${red.join(' and ')} before any change was made, so ${red.length === 1 ? 'it' : 'they'} can’t show whether something broke.`),
+    later.length > 0 && el('p', { className: 'soft' }, `${later.join(' and ')} now fails without the new change too, often because packages were updated since. So it can’t show whether something broke. `, !busy && link(`Build again on the latest ${run.baseBranch}`, async () => { await api('rebuild', { id: m.id }); await draw(); })),
+    run && run.byHandOn && soft(`Your own commits are still on ${run.byHandOn}. They aren’t on the new branch.`),
     m.sorted && m.sorted.summary && el('p', { textContent: m.sorted.summary }),
     problem && text('div', 'note', problem),
     !busy && !(err && err.kind === 'limit') && limitNote(),
     err && text('div', 'note', err.message + (err.kind === 'limit' ? ' Finished work is kept. Come back when the limit resets and go on from here.' : err.kind === 'signin' ? ' Sign in, then go on from here.' : '')),
     run && run.state === 'paused' && !busy && el('div', { className: 'acts' }, button('Go on building', async () => { await api('build', { id: m.id, folder: run.root }); await draw(); }, { className: 'main' })),
-    !r && el('div', { className: 'acts' }, button('Sort the decisions', async () => { await api('sort', { id: m.id }); await draw(); }, { className: 'main', disabled: busy })),
-    !r && !state.demo && soft(`Sends the words and pictures to ${engine(state.use.sort)} under your own account, about ${count(m.estimate)} tokens.`),
-    audit && audit.reviewError && el('div', { className: 'note' }, `The reviewer didn’t finish: ${audit.reviewError.message} `, link('Review again', async () => { await api('audit', { id: m.id }); await draw(); })),
-    run && run.state === 'built' && !audit && !busy && el('div', { className: 'acts' }, button('Check the changes', async () => { await api('audit', { id: m.id }); await draw(); }, { className: 'main' })),
+    !r && !isReady() && el('div', { className: 'note' }, 'No AI program is ready, so this can’t be sorted yet. ', link('Connect one', show('ai'))),
+    !r && isReady() && el('div', { className: 'acts' }, button('Sort the decisions', async () => { await api('sort', { id: m.id }); await draw(); }, { className: 'main', disabled: busy })),
+    !r && !state.demo && isReady() && soft(`Sends the words and pictures to ${engine(state.use.sort)} under your own account, about ${count(m.estimate)} tokens.`),
+    audit && audit.reviewError && text('div', 'note', `The reviewer didn’t finish: ${audit.reviewError.message}`),
+    next && el('div', { className: 'acts' }, button(audit && audit.reviewError ? 'Review again' : 'Check the changes', async () => { await api('audit', { id: m.id }); await draw(); }, { className: 'main' })),
     section('For you to decide', ask, openRow),
     r && section('Built', r.built, builtRow),
-    audit && (audit.extras.length > 0 || audit.branch.length > 0) && [el('h2', { textContent: 'Also look at' }), audit.branch.map((b) => text('div', 'note', b)), audit.extras.map((x) => el('div', { className: 'row' }, el('p', { textContent: x.note }), el('div', { className: 'code' }, el('code', {}, text('span', 'soft', x.file), el('br'), x.line))))],
+    audit && (audit.extras.length > 0 || audit.branch.length > 0 || bad.length > 0) && [el('h2', { textContent: 'Also look at' }), audit.branch.map((b) => text('div', 'note', b)), bad.map((i) => leftRow(m, i)), audit.extras.map((x) => el('div', { className: 'row' }, el('p', { textContent: x.note }), el('div', { className: 'code' }, el('code', {}, text('span', 'soft', x.file), el('br'), x.line))))],
     section(run ? 'Not built yet' : 'Will be built', [...ready, ...wait, ...off].sort((a, b) => +a.id.slice(1) - +b.id.slice(1)), readyRow),
-    r && !busy && !(run && run.state === 'paused') && ready.length + wait.length + off.length + wheres > 0 && chooser(m, ready.length + wait.length + ask.filter((i) => (i.kind === 'where' && i.whereAnswer) || (i.kind === 'how' && i.answer)).length),
-    !busy && merging(m),
+    r && !busy && !(run && run.state === 'paused') && n > 0 && chooser(m, n, !next),
+    !busy && merging(m, !next && !(n > 0) && !(run && run.state === 'paused')),
     el('div', { className: 'mores' },
-      left.length > 0 && more('left', `Left out (${left.length})`, () => left.map((i) => leftRow(m, i))),
+      left.length > bad.length && more('left', `Left out (${left.length - bad.length})`, () => left.filter((i) => !bad.includes(i)).map((i) => leftRow(m, i))),
       r && m.sorted.jobs.length > 0 && more('jobs', `Jobs that need no code (${m.sorted.jobs.length})`, () => [...m.sorted.jobs].sort((a, b) => !a.who - !b.who || a.who.localeCompare(b.who)).map((j) => el('div', { className: 'row' }, el('div', { className: 'top' }, text('b', 'name', j.what), text('span', 'tag', [j.who || 'Person not given', j.when].filter(Boolean).join(', '))), quote(j)))),
       m.unsaid.length > 0 && more('unsaid', `What your teammate didn’t get to say (${m.unsaid.length})`, () => m.unsaid.map((u) => el('div', { className: 'row' }, el('p', { textContent: u.say }), soft(`${u.at}, ${u.why}. ${u.proof}`)))),
       r && m.sorted.loose.length + m.sorted.warned.length > 0 && more('loose', `Lines worth a second look (${m.sorted.loose.length + m.sorted.warned.length})`, () => [m.sorted.loose.length > 0 && soft('Sounded like a decision, but isn’t on the list.'), m.sorted.loose.map(quote), m.sorted.warned.map((w) => [soft(`Ignored on purpose. ${w.why}`), quote(w)])]),
       r && more('docs', `Documents and diagrams${m.made.length ? ` (${m.made.length})` : ''}`, () => documents(m)),
       more('all', 'The whole meeting', () => transcript(m)),
-      m.heard.length > 0 && more('names', 'Correct names', () => people(m)),
-      r && more('share', 'Share and save', () => el('div', { className: 'opts', style: 'margin-top:0' }, copy('Copy the list for the team', m.teamText), ['Save the review', 'Save with everything said'].map((label, n) => button(label, async () => { const x = await fetch('/api/report/' + encodeURIComponent(m.id) + (n ? '/whole' : ''), { headers: { 'x-teammate': key } }); save(await x.blob(), fileName(m.title) + (n ? ' whole meeting.html' : ' review.html')); })), run && copy('Copy the branch name', run.branch), !busy && !run && button('Sort again', async () => { await api('sort', { id: m.id }); await draw(); }))),
-      m.used.steps > 0 && more('use', 'Plan use', () => usage(m))),
+      more('more', 'More', () => [r && el('div', { className: 'opts', style: 'margin-top:0' }, copy('Copy the list for the team', m.teamText), ['Save the review', 'Save with everything said'].map((label, n) => button(label, async () => { const x = await fetch('/api/report/' + encodeURIComponent(m.id) + (n ? '/whole' : ''), { headers: { 'x-teammate': key } }); save(await x.blob(), fileName(m.title) + (n ? ' whole meeting.html' : ' review.html')); })), run && copy('Copy the branch name', run.branch), !busy && !run && button('Sort again', async () => { await api('sort', { id: m.id }); await draw(); })), m.heard.length > 0 && more('names', 'Correct names', () => people(m)), m.used.steps > 0 && more('use', 'Plan use', () => usage(m))])),
     el('p', { style: 'margin-top:28px' }, el('button', { className: 'link', textContent: 'Delete this meeting', onclick: async (e) => { const b = e.currentTarget; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Delete it for good, with its file in Downloads? The branch stays in your project, and the Chrome helper keeps its own copy until you delete it there.'; return; } try { await api('remove', { id: m.id }); here = null; view = 'home'; } catch (x) { problem = x.message; } draw(); } })));
 }
 

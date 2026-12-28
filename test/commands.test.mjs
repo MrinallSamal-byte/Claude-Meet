@@ -60,3 +60,27 @@ test('only a clear order merges', () => {
   for (const s of ['did you merge it?', 'when will you merge it?', 'should i merge it?', 'i will merge it myself', 'wait before you merge it', 'merge mat karo', 'dont merge', 'merge it at 6 pm', 'merge it tomorrow', 'merge it after the call', 'leave and merge it']) assert.ok(['nomerge', 'mergelater', 'onething'].includes(U(s).do), s);
   assert.equal(understand(LINK, now).now, false, 'a link alone asks when'); assert.equal(understand('join ' + LINK, now).now, true);
 });
+test('questions, refusals and other times never merge, undo, join or leave', () => {
+  const list = (s) => s.split('|');
+  for (const s of list('merge?|merge done?|ship it?|no need to merge it|merge na karo|merge it no|merge nhi karna|merge mt kro|merge ho gaya?|merge karu?|merge hogaya kya|stop merge|cancel the merge|merge conflict?')) assert.equal(U(s).do, 'nomerge', s);
+  for (const s of list('merge it next|merge it evening|merge it tomorrow|merge it when tests pass')) assert.ok(['mergelater', 'nomerge'].includes(U(s).do), s);
+  for (const s of list('undo merge?|undo merge na karo|undo the merge tomorrow|don’t undo the merge')) assert.equal(U(s).do, 'nounmerge', s);
+  for (const s of list('👍 no wait|👍 looks nice but later|yes?|ok?')) assert.notEqual(U(s).do, 'yes', s);
+  assert.equal(U('👍🏽').do, 'yes');
+  for (const s of list('i cant join today|wont join|should i join standup now|why did you join|ravi will join design at 5 pm|client will call at 5 pm for standup|i’ll join standup at 5 pm|we have standup at 5 pm|don’t skip standup|is standup today?|join design if ravi is there|leave it|leave me a summary|leave nhi karna|stop talking')) assert.equal(U(s).do, 'unknown', s);
+  for (const s of list('leave at 6 pm|leave in 10 min|leave after the demo')) assert.equal(U(s).do, 'leavelater', s);
+  for (const s of list('leave|/leave|leave now please|stop|leave the call')) assert.equal(U(s).do, 'leave', s);
+  for (const s of list('ship it|could you merge it?|I have checked, merge it|merge it bro all good')) assert.deepEqual([U(s).do, U(s).name], ['merge', ''], s);
+  assert.equal(U('merge it xyz').name, 'xyz', 'a word it doesn’t know is never dropped');
+});
+test('punctuation and slips of the thumb don’t turn tomorrow into today', () => {
+  for (const s of ['Skip standup tomorrow.', 'skip standup tomorow', 'pls skip standup tommorow!', 'skip Standup, tomorrow', 'kal standup skip kar do', 'no standup tomorrow', 'skip kal ka standup']) { const u = U(s); assert.deepEqual([u.do, u.name, u.on, u.unsure], ['skip', 'Daily standup', on(29, 0), false], s); }
+  assert.equal(U('no meeting tomorrow').on, on(29, 0));
+  assert.equal(U('join standup friady at 5 PM.').when.t, on(32, 17)); assert.equal(U('join standup, tomorrow, 5pm!').when.t, on(29, 17));
+  assert.equal(U('join standup at 5 pm tmoorrw').unsure, true); assert.equal(U('skip standup tmoorrw').unsure, true);
+  for (const s of ['join standup mon wed fri 5 pm', 'join standup on weekend 5pm', 'join standup on 30 at 5pm', 'join standup till friday 5pm']) assert.ok(U(s).when.ask, s);
+  assert.ok(U('skip standup monday and tuesday').ask); assert.ok(U('skip standup till friday').ask);
+  assert.deepEqual([U('standup moved to 6 pm').do, U('standup moved to 6 pm').when.t], ['join', on(28, 18)]);
+  assert.equal(U('can you join standup at 5 pm?').when.t, on(28, 17));
+  assert.equal(U(`don’t join ${LINK}`).link.code, 'xyz-abcd-efg');
+});
