@@ -141,7 +141,7 @@ export class Seat {
     try {
       const o = await this.think(opinionPrompt(this.name, { recent: story(this.tl(lines), { brief: true }), code, older: old, raised: this.topics, pending: this.pending && this.pending.say, open: this.open }), { code, older: old, lines });
       if (this.over) return;
-      if (this.pending) { if (['settled', 'moved', 'said'].includes(o && o.pending)) this.give({ settled: 'the talk settled it', moved: 'the talk moved on', said: 'somebody said it already' }[o.pending]); else if (this.pending) this.pending.near = this.lines.length; return; }
+      if (this.pending) { if (['settled', 'moved', 'said'].includes(o && o.pending)) this.give({ settled: 'the talk settled it', moved: 'the talk moved on', said: 'somebody said it already' }[o.pending]); else if (this.pending && o && o.pending === 'keep') { this.pending.near = this.lines.length; this.pending.related = this.now(); } return; }
       const fit = this.fits(o, code, old);
       if (!fit) return;
       await this.raise(fit);
@@ -196,7 +196,7 @@ export class Seat {
     const away = this.lines.slice(p.near).filter((l) => !l.me && !l.echo && roots(l.text).length > 1).length;
     if (this.saidBy(p.key, p.from)) return this.give('somebody said it already');
     if (this.due) return;
-    if (away >= 8 && now - p.related > 40000) return this.give('the talk moved on');
+    if (away >= 6 && now - p.related > 35000) return this.give('the talk moved on');
     if (now - p.t > this.rules.up) this.give('nobody asked');
   }
 
