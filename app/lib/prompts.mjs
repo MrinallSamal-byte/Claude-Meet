@@ -30,12 +30,12 @@ export const TOPICS = obj({
   })),
 });
 
-export function sortPrompt(tl, hasPictures) {
+export function sortPrompt(tl, hasPictures, terms = []) {
   return `You sort what a team decided in a meeting. Your answer decides which changes get built, so a wrong "finalized" does real harm and an honest "conflict" does none.
 
 ${DATA}
 
-The lines are in time order. S = speech from live captions (names and numbers can be misheard), C = typed in the chat (spelling is exact), P = the shared screen changed, N = a note added after the call. People may mix languages, for example Hindi and English.${hasPictures ? ' The pictures are files in this folder. Open one when a line points at the screen, such as "change that one".' : ''}
+The lines are in time order. S = speech from live captions (names and numbers can be misheard), C = typed in the chat (spelling is exact), P = the shared screen changed, N = a note added after the call. People may mix languages, for example Hindi and English.${hasPictures ? ' The pictures are files in this folder. Open one when a line points at the screen, such as "change that one".' : ''}${terms.length ? `\nNames and terms this team uses: ${terms.join(', ')}. Captions often mishear them. When a line clearly means one of these, use the right spelling in titles, changes and values, and leave the quotes as they were heard.` : ''}
 
 ${fence('MEETING', story(tl))}
 

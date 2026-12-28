@@ -36,10 +36,10 @@ function sentences(entry) {
   }).map(([a, b]) => ({ text: text.slice(a, b).trim(), t: (marks.filter((m) => m[0] <= a + 1).pop() || marks[0])[1] })).filter((s) => s.text);
 }
 
-export function build(raw) {
+export function build(raw, names = {}) {
   if (!raw || raw.format !== 'meet-teammate/1' || !Array.isArray(raw.entries)) throw new Error('This isn’t a Meet Teammate meeting file.');
   const self = str(raw.selfName, 80);
-  const name = (v) => { const n = str(v, 80).trim(); return n === 'You' && self ? self : n || 'Unknown speaker'; };
+  const name = (v) => { const n = str(v, 80).trim(); const real = n === 'You' && self ? self : n || 'Unknown speaker'; return Object.hasOwn(names, real) && str(names[real], 80).trim() ? str(names[real], 80).trim() : real; };
   const lines = [];
   for (const e of raw.entries.slice(0, 50000)) {
     if (!e || typeof e.t !== 'number' || !Number.isFinite(e.t)) continue;
@@ -68,6 +68,7 @@ export function build(raw) {
     id: str(raw.id, 120).replace(/[^\w.-]/g, '_').replace(/^\.+/, '') || 'meeting',
     title: str(raw.title, 120) || (raw.code ? 'Meeting ' + str(raw.code, 20) : 'Meeting'),
     startedAt: str(raw.startedAt, 40),
+    heard: [...new Set(raw.entries.map((e) => (e && ['speech', 'chat'].includes(e.kind) ? str(e.speaker, 80).trim() : '')).filter(Boolean).map((n) => (n === 'You' && self ? self : n)))],
     people: [...new Set(lines.map((l) => l.speaker).filter((s) => s && s !== 'Unknown speaker'))],
     told: raw.notice && raw.notice.how ? raw.notice.how : null,
     lines,

@@ -28,6 +28,7 @@ export function find(name) {
 // Windows wraps npm programs in .cmd files, which need a shell that would mangle the
 // prompt. Start the program behind the wrapper instead.
 export function target(file) {
+  if (/\.[cm]?js$/i.test(file)) return { file: process.execPath, args: [file] };
   if (!/\.(cmd|bat)$/i.test(file)) return { file, args: [] };
   const text = fs.readFileSync(file, 'utf8');
   const m = [...text.matchAll(/"%(?:~dp0|dp0%)\\?([^"%]+\.(?:exe|c?js|mjs))"/gi)].map((x) => x[1]).filter((x) => !/^node\.exe$/i.test(x)).pop();

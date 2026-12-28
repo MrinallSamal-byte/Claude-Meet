@@ -64,9 +64,9 @@
     }
 
     // What a reloaded tab needs to go on with the same meeting.
-    remember() {
+    remember(as) {
       if (!this.store.active) return;
-      this.store.active(this.state === 'idle' ? null : { id: this.id, code: this.page.meeting().code, t0: this.t0, told: this.told, selfName: this.selfName, omit: [...this.omit], names: [...this.names], state: this.state, parts: this.parts || 1, at: this.now() });
+      this.store.active(this.state === 'idle' ? null : { id: this.id, code: this.page.meeting().code, t0: this.t0, told: this.told, selfName: this.selfName, omit: [...this.omit], names: [...this.names], state: as || this.state, parts: this.parts || 1, at: this.now() });
     }
 
     // People were already told, so the notes carry on by themselves after a reload.
@@ -78,7 +78,7 @@
       this.names = new Set(was.names);
       this.known = this.page.people();
       this.lastTold = this.now();
-      this.store.put(this.id, { id: 'e' + this.t(), kind: 'event', t: this.t(), text: 'The Meet tab was reloaded' });
+      this.store.put(this.id, { id: 'e' + this.t(), kind: 'event', t: this.t(), text: 'The Meet tab was closed or reloaded' });
       if (was.state === 'paused') {
         this.state = 'paused';
         this.remember();
@@ -184,6 +184,24 @@
       this.remember();
       this.message = by ? `${by} asked to pause the notes.` : '';
       this.store.put(this.id, { id: 'e' + this.t(), kind: 'event', t: this.t(), text: by ? 'Notes paused by request in the chat' : 'Notes paused' });
+      this.onChange();
+    }
+
+    leave() {
+      if (this.state !== 'on' && this.state !== 'paused') return;
+      this.before = this.state;
+      this.state = 'left';
+      this.remember(this.before);
+      this.store.put(this.id, { id: 'e' + this.t(), kind: 'event', t: this.t(), text: 'Left the call' });
+      this.watcher.clear();
+      this.onChange();
+    }
+
+    back() {
+      this.store.put(this.id, { id: 'e' + this.t(), kind: 'event', t: this.t(), text: 'Back in the call' });
+      // Meet starts a new caption list, so old turns must not be joined to new ones.
+      this.tracker = Object.assign(new CaptionTracker(this.part), { count: this.tracker.count });
+      if (this.before === 'paused') { this.state = 'paused'; this.remember(); } else this.run();
       this.onChange();
     }
 

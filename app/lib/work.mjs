@@ -16,13 +16,20 @@ function writeJson(f, v) {
   fs.writeFileSync(f + '.part', JSON.stringify(v, null, 1), { mode: 0o600 });
   fs.renameSync(f + '.part', f);
 }
-export const settings = () => ({ engine: 'claude', auditor: null, secondLook: true, deciders: [], projects: [], models: {}, ...readJson(path.join(home(), 'settings.json'), {}) });
+export const settings = () => ({ engine: 'claude', auditor: null, secondLook: true, deciders: [], terms: [], projects: [], models: {}, ...readJson(path.join(home(), 'settings.json'), {}) });
 export const saveSettings = (s) => writeJson(path.join(home(), 'settings.json'), { ...settings(), ...s });
 
 export class Meeting {
   constructor(id) { this.id = id; this.dir = path.join(home(), 'meetings', id); }
   file(name) { return path.join(this.dir, name); }
-  get timeline() { return (this._tl = this._tl || buildTimeline(readJson(this.file('meeting.json')))); }
+  get timeline() { return (this._tl = this._tl || buildTimeline(readJson(this.file('meeting.json')), this.names)); }
+  // Corrected or joined speaker names: { 'as shown in Meet': 'real name' }
+  get names() { return readJson(this.file('names.json'), {}); }
+  set names(v) {
+    writeJson(this.file('names.json'), v);
+    this._tl = null;
+    if (!this.run) for (const f of ['sorted.json', 'answers.json']) fs.rmSync(this.file(f), { force: true }); // who agreed with whom may have changed
+  }
   get sorted() { return readJson(this.file('sorted.json')); }
   get answers() { return readJson(this.file('answers.json'), {}); }
   set answers(v) { writeJson(this.file('answers.json'), v); }
@@ -66,7 +73,7 @@ export async function sort(m, { say = nothing, signal, use, wish = settings() } 
   try {
     const pics = m.pictures(dir);
     say('Reading the meeting from start to end');
-    const first = await ask(use.sort, 'sort', { prompt: P.sortPrompt(tl, pics.length > 0), schema: P.TOPICS, cwd: dir, look: pics.length > 0, signal }, wish);
+    const first = await ask(use.sort, 'sort', { prompt: P.sortPrompt(tl, pics.length > 0, wish.terms), schema: P.TOPICS, cwd: dir, look: pics.length > 0, signal }, wish);
     let result = gate(tl, first, wish);
     let second = 'off';
     if (wish.secondLook !== false && result.items.length) {

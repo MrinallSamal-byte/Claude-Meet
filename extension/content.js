@@ -16,17 +16,24 @@
   const panel = MT.panel({ recorder, page: MT.page, storage: chrome.storage.local });
 
   let was = false;
+  let left = 0;
   setInterval(() => {
     const now = MT.page.inCall();
+    // Dropped out and not back within three minutes: close the record. Coming back sooner,
+    // or in a new tab, goes on with the same meeting.
+    if (!now && left && recorder.state !== 'idle' && Date.now() - left > 180000) recorder.finish().finally(() => panel.hide());
     if (now === was) return;
     was = now;
+    left = now ? 0 : Date.now();
     if (now) {
       panel.show();
+      if (recorder.state === 'left') return recorder.back();
       chrome.storage.local.get('active').then(({ active }) => {
         if (active && recorder.state === 'idle' && active.code === MT.page.meeting().code && Date.now() - active.at < 6 * 3600e3) return recorder.goOn(active).then(panel.draw);
       });
     }
-    else recorder.finish().finally(() => panel.hide()); // left the call
+    else if (recorder.state === 'idle') panel.hide();
+    else { recorder.leave(); panel.draw(); }
   }, 1000);
   addEventListener('beforeunload', (e) => { if (recorder.state !== 'idle') e.preventDefault(); });
 })();

@@ -42,7 +42,7 @@ async function one(id, autosave) {
   main.replaceChildren(
     el('button', { className: 'link', textContent: 'All meetings', onclick: () => { history.replaceState(null, '', 'meetings.html'); list(); } }),
     el('h1', { textContent: nameOf(m), style: 'margin-top:14px' }),
-    el('p', { textContent: autosave ? 'The meeting file is in your Downloads folder. Open Meet Teammate on this computer and it will be on the list there.' : `${day(m)}. ${(m.people || []).join(', ')}` }),
+    el('p', { textContent: autosave ? 'The meeting file is in your Downloads folder. Open Meet Teammate on this computer and it will be on the list there.' : `${day(m)}. ${(m.people || [...new Set(m.entries.map((e) => e.speaker).filter(Boolean))]).join(', ')}${m.endedAt ? '' : ' This one wasn’t finished in Meet. Everything up to the last second is here.'}` }),
     el('div', { className: 'acts' }, el('button', { className: 'main', textContent: autosave ? 'Save the file again' : 'Save file', onclick: () => save(m) }), el('button', { textContent: 'Delete meeting', onclick: async (e) => { if (e.target.dataset.sure) { await ask({ do: 'remove', id }); history.replaceState(null, '', 'meetings.html'); list(); } else { e.target.dataset.sure = 1; e.target.textContent = 'Delete for good?'; } } })),
     ...lines,
     el('div', { style: 'margin-top:32px' }, note, el('div', { className: 'acts', style: 'margin:10px 0' }, el('button', { textContent: 'Add to the notes', onclick: async () => { const text = note.value.trim(); if (!text) return; const t = m.entries.length ? m.entries[m.entries.length - 1].t + 1 : 0; await ask({ do: 'put', id, entry: { id: 'n' + Date.now(), kind: 'note', t, speaker: m.selfName || 'You', text } }); one(id, false); } })))

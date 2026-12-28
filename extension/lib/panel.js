@@ -84,6 +84,8 @@
         el('label', {}, el('input', { type: 'checkbox', checked: saved.seat, onchange: (e) => { keep('seat', e.target.checked); draw(); } }), el('span', { textContent: 'This tab is a silent seat: keep its mic and camera off' })))];
     }
 
+    const away = () => [head('You left the call'), el('div', { className: 'body' }, el('p', { textContent: 'Join again and the notes carry on. If you don’t, they’re finished in three minutes.' }), el('button', { className: 'main', textContent: 'Finish now', onclick: () => recorder.finish().finally(() => host.remove()) }))];
+
     function light(name, good, text) { return [el('dt', { textContent: name }), el('dd', { className: good ? '' : 'warn', textContent: text })]; }
 
     function running() {
@@ -110,7 +112,7 @@
       if (active && /^(TEXTAREA|INPUT|SELECT)$/.test(active.tagName) && state === last) return; // don't pull a field away from someone typing
       const place = active && active.textContent;
       last = state;
-      box.replaceChildren(...(state === 'idle' ? ready() : running()));
+      box.replaceChildren(...(state === 'idle' ? ready() : state === 'left' ? away() : running()));
       if (place) [...box.querySelectorAll('button')].find((b) => b.textContent === place)?.focus();
     }
     recorder.onChange = () => {};

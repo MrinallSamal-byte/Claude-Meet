@@ -71,7 +71,7 @@ function setup() {
   const list = state.engines.map((e) => el('div', { className: 'row' }, el('div', { className: 'top' }, el('b', { textContent: e.name }), text('span', 'tag ' + (e.risk ? 'look' : e.installed && e.signedIn !== false ? 'ok' : 'look'), !e.installed ? 'Not installed' : e.risk ? 'Unsafe settings' : e.signedIn === false ? 'Not signed in' : e.signedIn ? 'Ready' : 'Installed')),
     e.risk ? text('p', 'soft', e.risk + ' Change that first, or use the other one.') : !e.installed ? el('p', { className: 'soft' }, 'Install it from ', el('a', { href: e.install, target: '_blank', rel: 'noreferrer', textContent: 'its own page', style: 'color:inherit' }), '. ' + e.signIn) : e.signedIn !== true ? text('p', 'soft', e.signIn) : null));
   const radio = (id) => el('label', { style: 'display:flex;gap:8px;align-items:center' }, el('input', { type: 'radio', name: 'engine', checked: s.engine === id, onchange: go(async () => { await api('settings', { engine: id }); state = await api('state'); engineLine(); }) }), state.engines.find((e) => e.id === id)?.name || id);
-  main.replaceChildren(...[
+  main.replaceChildren(
     el('button', { className: 'link', textContent: 'Back', onclick: () => draw() }),
     el('h1', { textContent: 'Your AI programs', style: 'margin-top:14px' }),
     text('p', 'soft', 'Both run on this computer with your own plan. This app never sees your sign-in. When both are ready, one makes the changes and the other checks them.'),
@@ -81,7 +81,10 @@ function setup() {
     el('h2', {}, 'People whose word alone decides'),
     text('p', 'soft', 'Normally a second person has to say yes. Add names here, separated by commas, if one person’s word is enough, such as a client.'),
     el('label', { className: 'field' }, el('input', { type: 'text', value: s.deciders.join(', '), 'aria-label': 'People whose word alone decides', onchange: go((e) => api('settings', { deciders: e.target.value.split(',') }).then(async () => { state = await api('state'); })) })),
-  ]);
+    el('h2', {}, 'Names and terms your team uses'),
+    text('p', 'soft', 'Captions mishear names. List the ones that matter, separated by commas, such as products, people and screens.'),
+    el('label', { className: 'field' }, el('textarea', { rows: 3, value: (s.terms || []).join(', '), 'aria-label': 'Names and terms your team uses', onchange: go((e) => api('settings', { terms: e.target.value.split(/[,\n]/) }).then(async () => { state = await api('state'); })) })),
+  );
   main.focus();
 }
 
@@ -127,6 +130,12 @@ const command = (label, cmd) => el('div', { style: 'margin-top:12px' }, text('p'
 
 function transcript(m) {
   return el('details', { style: 'margin-top:44px' }, el('summary', { textContent: 'Read the whole meeting' }), m.lines.map((l) => el('div', { className: 'line' }, el('time', { textContent: l.at }), l.kind === 'event' ? text('div', 'soft', l.text) : l.kind === 'screen' ? el('div', { className: 'soft' }, `${l.speaker || 'Someone'} ${l.back ? 'went back to screen' : 'shared screen'} ${l.id} `, el('button', { className: 'link', textContent: 'Show', onclick: (e) => { const b = e.currentTarget; b.replaceWith(shot(m, l.id)); } })) : el('div', {}, el('b', { textContent: l.speaker, style: 'font-weight:560' }), l.kind === 'chat' ? text('span', 'soft', ' in chat ') : ' ', l.text))));
+}
+
+function people(m) {
+  if (!m.heard.length) return null;
+  const fields = m.heard.map((n) => [n, el('input', { type: 'text', value: m.names[n] || n, 'aria-label': 'Name for ' + n })]);
+  return el('details', { style: 'margin-top:14px' }, el('summary', { textContent: 'Fix or join names' }), text('p', 'soft', 'Give two lines the same name to join them.' + (m.sorted && !m.run ? ' The decisions are then sorted again.' : '')), fields.map(([n, f]) => el('label', { className: 'field' }, el('span', { textContent: n }), f)), el('div', { className: 'acts', style: 'margin-top:12px' }, el('button', { textContent: 'Save names', onclick: go(async () => { await api('names', { id: m.id, names: Object.fromEntries(fields.map(([n, f]) => [n, f.value])) }); await draw(); }) })));
 }
 
 function chooser(m, n) {
@@ -186,6 +195,7 @@ async function meeting() {
     audit && r.built.some((i) => i.commit) && el('div', {}, el('h2', {}, 'Your next step'), command('Look at the changes', `git diff ${run.base.slice(0, 10)} ${run.branch}`), command(`Take them into ${run.baseBranch}, when you’re happy`, `git switch ${run.baseBranch} && git merge ${run.branch}`)),
     r && el('div', { className: 'acts', style: 'margin-top:36px' }, el('button', { textContent: 'Save the review as a file', onclick: go(async () => { const x = await fetch('/api/report/' + encodeURIComponent(m.id), { headers: { 'x-teammate': key } }); save(await x.blob(), m.title.replace(/[^\p{L}\p{N} _-]/gu, '') + ' review.html'); }) }), !busy && !run && el('button', { textContent: 'Sort again', onclick: go(async () => { await api('sort', { id: m.id }); await draw(); }) })),
     transcript(m),
+    people(m),
     el('div', { style: 'margin-top:20px' }, el('button', { className: 'link', textContent: 'Delete this meeting from the app', onclick: async (e) => { const b = e.currentTarget; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Delete it for good? The branch stays in your project.'; return; } await api('remove', { id: m.id }); here = null; draw(); } })),
   ].flat(3).filter(Boolean));
 }

@@ -44,6 +44,7 @@ const arr = (v) => (Array.isArray(v) ? v : []);
 
 export function gate(tl, answer, opts = {}) {
   const deciders = (opts.deciders || []).map((d) => d.toLowerCase());
+  const terms = (opts.terms || []).map(plain).filter(Boolean);
   const speakers = new Set(tl.lines.filter((l) => l.text && l.speaker).map((l) => l.speaker));
   const items = arr(answer && answer.topics).slice(0, 200).map((raw, i) => {
     const pick = (q) => { const l = findQuote(tl, t(q.line, 12), t(q.quote, 1000)); return l && { line: l.id, t: l.t, at: (l.approx ? '~' : '') + clock(l.t), speaker: l.speaker, quote: t(q.quote, 1000), where: l.kind, screen: screenAt(tl, l.t) }; };
@@ -110,7 +111,10 @@ export function gate(tl, answer, opts = {}) {
       }
       // An exact value must come from the meeting, not from the sorter.
       const all = plain(tl.lines.map((l) => (l.text || '') + ' ' + (l.links || []).join(' ')).join(' '));
-      for (const v of item.values) if (!all.replace(/[ ,]/g, '').includes(plain(v.value).replace(/[ ,]/g, ''))) hold(`“${v.value}” was never said or typed in exactly that form.`);
+      const said = (v) => all.replace(/[ ,]/g, '').includes(plain(v).replace(/[ ,]/g, ''));
+      // The team's own terms may be spelled right here though the captions misheard them.
+      const known = (v) => { const rest = terms.reduce((r, w) => r.split(w).join('|'), plain(v)); return rest !== plain(v) && rest.split('|').map((x) => x.trim()).filter(Boolean).every(said); };
+      for (const v of item.values) if (!said(v.value) && !known(v.value)) hold(`“${v.value}” was never said or typed in exactly that form.`);
     }
     if (VAGUE.test(item.change) && !item.screens.length) hold('It isn’t clear which thing was meant.');
     const text = [item.change, ...item.values.map((v) => v.value), ...item.quotes.map((q) => q.quote)].join(' \n ');

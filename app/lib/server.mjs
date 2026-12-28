@@ -42,7 +42,7 @@ export async function serve({ port = 0, demo = null } = {}) {
   const view = (m) => {
     const tl = m.timeline;
     const s = m.sorted;
-    return { id: m.id, title: tl.title, startedAt: tl.startedAt, people: tl.people, told: tl.told, stage: stage(m), lines: tl.lines.map((l) => ({ ...l, at: (l.approx ? '~' : '') + clock(l.t) })), pictures: Object.keys(tl.pictures), sorted: s && { by: s.by, secondLook: s.secondLook, loose: s.loose, warned: s.warned }, review: s && review(m), summary: s && summary(m), answers: m.answers, run: m.run && { ...m.run, folder: undefined, before: m.run.before && Object.fromEntries(Object.entries(m.run.before).map(([k, v]) => [k, { ok: v.ok, why: v.why, tail: v.ok ? '' : v.tail.slice(-3000) }])), items: undefined } };
+    return { id: m.id, title: tl.title, startedAt: tl.startedAt, people: tl.people, heard: tl.heard, names: m.names, told: tl.told, stage: stage(m), lines: tl.lines.map((l) => ({ ...l, at: (l.approx ? '~' : '') + clock(l.t) })), pictures: Object.keys(tl.pictures), sorted: s && { by: s.by, secondLook: s.secondLook, loose: s.loose, warned: s.warned }, review: s && review(m), summary: s && summary(m), answers: m.answers, run: m.run && { ...m.run, folder: undefined, before: m.run.before && Object.fromEntries(Object.entries(m.run.before).map(([k, v]) => [k, { ok: v.ok, why: v.why, tail: v.ok ? '' : v.tail.slice(-3000) }])), items: undefined } };
   };
 
   const post = {
@@ -61,6 +61,7 @@ export async function serve({ port = 0, demo = null } = {}) {
       m.answers = all;
       return view(m);
     },
+    names: ({ id, names }) => { const m = get(id); if (job && !job.done && job.meeting === m.id) throw new Error('Wait until the current step is done.'); m.names = Object.fromEntries(Object.entries(names || {}).filter(([k, v]) => m.timeline.heard.includes(k) && typeof v === 'string' && v.trim() && v.trim() !== k).map(([k, v]) => [k, v.trim().slice(0, 80)])); return {}; },
     project: async ({ folder }) => {
       const p = await inspect(String(folder || '').trim().replace(/^~(?=[\\/]|$)/, os.homedir()));
       if (p.ok) W.saveSettings({ projects: [p.root, ...W.settings().projects.filter((x) => x !== p.root)].slice(0, 8) });
@@ -70,7 +71,7 @@ export async function serve({ port = 0, demo = null } = {}) {
     audit: ({ id }) => { const m = get(id); start(m, 'audit', (o) => W.audit(m, o)); return {}; },
     stop: () => { if (job && !job.done) job.abort.abort(); return {}; },
     remove: ({ id }) => { get(id).remove(); return {}; },
-    settings: (s) => { const keep = {}; if (['claude', 'antigravity'].includes(s.engine)) keep.engine = s.engine; if (['claude', 'antigravity', null].includes(s.auditor)) keep.auditor = s.auditor; if (typeof s.secondLook === 'boolean') keep.secondLook = s.secondLook; if (Array.isArray(s.deciders)) keep.deciders = s.deciders.map((d) => String(d).trim().slice(0, 80)).filter(Boolean).slice(0, 10); W.saveSettings(keep); return {}; },
+    settings: (s) => { const keep = {}; if (['claude', 'antigravity'].includes(s.engine)) keep.engine = s.engine; if (['claude', 'antigravity', null].includes(s.auditor)) keep.auditor = s.auditor; if (typeof s.secondLook === 'boolean') keep.secondLook = s.secondLook; if (Array.isArray(s.terms)) keep.terms = s.terms.map((d) => String(d).replace(/[\r\n<>]/g, ' ').trim().slice(0, 60)).filter(Boolean).slice(0, 80); if (Array.isArray(s.deciders)) keep.deciders = s.deciders.map((d) => String(d).trim().slice(0, 80)).filter(Boolean).slice(0, 10); W.saveSettings(keep); return {}; },
     recheck: async () => { await refresh(); return {}; },
   };
   const get = (id) => { const m = W.Meeting.list().find((x) => x.id === id); if (!m) throw Object.assign(new Error('This meeting isn’t here any more.'), { status: 404 }); return m; };
