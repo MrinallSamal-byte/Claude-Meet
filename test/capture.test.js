@@ -2,6 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { CaptionTracker, stitch } = require('../extension/lib/captions.js');
 const { ScreenWatcher, sign, W, H } = require('../extension/lib/screens.js');
+require('../extension/lib/recorder.js');
+const { MT } = globalThis;
 
 const say = (tr, key, speaker, text, t) => tr.update([{ key, speaker, text }], t);
 
@@ -69,4 +71,37 @@ test('screens: a playing video does not flood the record', () => {
   let n = 0;
   for (let s = 0; s < 120; s++) if (w.look(frame((r) => r((s * 37) % 200, (s * 13) % 100, 80, 60, [s * 2, 90, 200 - s])), s * 1000)) n++;
   assert.ok(n >= 3 && n <= 8, String(n));
+});
+
+// A four-hour call on a pretend clock, with a caption list that Meet keeps short.
+test('four hours of talk: nothing lost, nothing twice, and it stays quick', async () => {
+  let now = Date.UTC(2026, 11, 28, 9);
+  const rows = [];
+  const kept = new Map();
+  const people = new Set(['a']);
+  let told = 0;
+  const page = { meeting: () => ({ code: 'abc-defg-hij', title: 'Long one' }), captions: () => ({ found: true, rows: rows.map((r) => ({ ...r })) }), chat: () => ({ open: true, messages: [] }), people: () => new Set(people), sharedScreen: () => null, selfName: () => 'Jay', openChat: async () => {}, sendChat: async () => { told++; return true; } };
+  const r = new MT.Recorder({ page, screens: MT.screens, now: () => now, store: { begin: async () => {}, put: (id, e) => kept.set(e.id, e), told: () => {}, end: async () => {}, active: () => {} } });
+  await r.start({ how: 'chat', text: 'notice' }, 'Jay');
+  r.timers.forEach(clearInterval);
+  const want = [];
+  const words = 'we should move the price up and keep the old button until the shop opens again after the holidays then'.split(' ');
+  let turn = null;
+  let longest = 0;
+  for (let tick = 0; tick < 4 * 3600 * 2; tick++) {
+    now += 500;
+    if (!turn || turn.left === 0) { turn = { key: 'k' + tick, speaker: ['Asha', 'Ravi', 'Meera'][tick % 3], left: 4 + (tick % 9), text: `Turn ${want.length}:` }; rows.push({ el: turn, key: turn.key, speaker: turn.speaker, text: turn.text }); want.push(turn); if (rows.length > 25) rows.shift(); }
+    turn.text += ' ' + words[(tick * 7) % words.length] + ' ' + words[tick % words.length]; turn.left--;
+    rows[rows.length - 1].text = turn.text;
+    if (tick === 9000) people.add('late');
+    const t0 = performance.now(); r.readWords(); longest = Math.max(longest, performance.now() - t0);
+    if (tick % 10 === 0) await r.lateComers();
+  }
+  await r.finish();
+  const got = [...kept.values()].filter((e) => e.kind === 'speech');
+  assert.equal(got.length, want.length);
+  assert.deepEqual(got.map((e) => e.text), want.map((w) => w.text));
+  assert.equal(told, 1);
+  assert.ok(longest < 60, `one look took ${longest} ms`);
+  console.log(`# ${got.length} turns in four hours, the slowest look took ${longest.toFixed(1)} ms`);
 });
