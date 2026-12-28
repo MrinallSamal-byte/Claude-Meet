@@ -219,13 +219,20 @@
     if (!(await openChat())) return false;
     const box = composer();
     if (!box) return false;
-    box.focus();
-    if (box.tagName === 'TEXTAREA') {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, text);
-      box.dispatchEvent(new Event('input', { bubbles: true }));
-    } else {
-      document.execCommand('insertText', false, text);
-    }
+    // Somebody may be in the middle of writing. Their words come back afterwards.
+    const area = box.tagName === 'TEXTAREA';
+    const draft = area ? box.value : box.innerText.trim();
+    const write = (t) => {
+      box.focus();
+      if (area) {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, t);
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+      } else {
+        getSelection().selectAllChildren(box);
+        document.execCommand(t ? 'insertText' : 'delete', false, t);
+      }
+    };
+    write(text);
     await wait(250);
     const start = text.slice(0, 40);
     const landed = () => chat(Date.now()).messages.some((m) => squash(m.text).startsWith(squash(start)));
@@ -239,7 +246,10 @@
       for (const type of ['keydown', 'keypress', 'keyup']) box.dispatchEvent(new KeyboardEvent(type, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
       for (let i = 0; i < 12 && !arrived(); i++) await wait(150);
     }
-    return arrived() && landed();
+    const ok = arrived() && landed();
+    if (draft && draft !== text) write(draft);
+    else if (!ok) write('');
+    return ok;
   }
 
   // ---- shared screen ----------------------------------------------------------------
@@ -264,11 +274,11 @@
       }
     }
     if (best) return best;
-    // Somebody is presenting, but no tile says so: the biggest picture is the screen.
-    const cue = byIcon(['stop_screen_share', 'cancel_presentation']) || byLabel(/stop presenting/i) || [...document.querySelectorAll('[aria-live], [role="status"], [role="heading"]')].find((e) => visible(e) && /is presenting|you are presenting|you're presenting/i.test(e.textContent));
-    if (!cue) return null;
-    return { video: videos.sort((a, b) => area(b) - area(a))[0], presenter: '' };
+    return null;
   }
+  // Somebody presents, but it isn't clear which picture that is. It's never guessed, because
+  // the biggest one may be a face.
+  const presenting = () => !!(byIcon(['stop_screen_share', 'cancel_presentation']) || byLabel(/stop presenting/i) || [...document.querySelectorAll('[aria-live], [role="status"], [role="heading"]')].find((e) => visible(e) && /is presenting|you are presenting|you're presenting/i.test(e.textContent)));
 
   // ---- people and the quiet seat ----------------------------------------------------
 
@@ -371,5 +381,5 @@
     });
   }
 
-  MT.page = { inCall, meeting, captions, turnCaptionsOn, chat, openChat, sendChat, sharedScreen, people, selfName, names, liveDevices, handUp, hand, mic, micOn, lobby, cancelAsk, leaveCall, point, _reset() { taughtCaptions = taughtScreen = null; } };
+  MT.page = { inCall, meeting, captions, turnCaptionsOn, chat, openChat, sendChat, sharedScreen, presenting, people, selfName, names, liveDevices, handUp, hand, mic, micOn, lobby, cancelAsk, leaveCall, point, _reset() { taughtCaptions = taughtScreen = null; } };
 })(globalThis);

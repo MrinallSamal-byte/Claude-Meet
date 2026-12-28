@@ -107,8 +107,8 @@ app.whenReady().then(async () => {
     ok('captions found in a Hindi page', /1 turn,/.test(await panel()), await panel());
     await js(`(()=>{const r=M.region();r.removeAttribute('role');r.removeAttribute('aria-label');})(); 1`); await wait(10500);
     const p2 = await panel();
-    ok('says so when captions vanish', /Captions are off/.test(p2) && /Point to them/.test(p2), p2);
-    await press('Point to them'); await wait(200);
+    ok('says so when captions vanish', /Captions are off/.test(p2) && /Let me click them/.test(p2), p2);
+    await press('Let me click them'); await wait(200);
     const box = await js(`(()=>{const r=document.querySelector('.turn .w').getBoundingClientRect();return [r.left+5,r.top+5]})()`);
     win.webContents.sendInputEvent({ type: 'mouseDown', x: Math.round(box[0]), y: Math.round(box[1]), button: 'left', clickCount: 1 });
     win.webContents.sendInputEvent({ type: 'mouseUp', x: Math.round(box[0]), y: Math.round(box[1]), button: 'left', clickCount: 1 });

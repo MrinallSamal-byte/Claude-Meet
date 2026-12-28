@@ -22,8 +22,11 @@ const whole = async (id) => {
 const does = {
   begin: async ({ meeting }) => done((await store('meetings', 'readwrite')).put(meeting)),
   put: async ({ id, entry }) => {
-    // A chat message read again after a reload keeps the time it was first seen.
-    if (entry.kind === 'chat' && (await done((await store('entries')).get([id, entry.id])))) return;
+    // A chat message read again after a reload keeps the time it was first seen, and an
+    // edited one keeps its place.
+    const old = entry.kind === 'chat' && (await done((await store('entries')).get([id, entry.id])));
+    if (old && old.text === entry.text) return;
+    if (old) entry = { ...old, text: entry.text, links: entry.links, edited: true };
     await done((await store('entries', 'readwrite')).put({ meeting: id, ...entry }));
   },
   picture: async ({ id, name, picture }) => done((await store('pictures', 'readwrite')).put({ meeting: id, id: name, ...picture })),
@@ -37,7 +40,25 @@ const does = {
   forget: async ({ id, name }) => {
     const all = await done((await store('entries')).getAll(range(id)));
     const s = await store('entries', 'readwrite');
-    await Promise.all(all.filter((e) => e.speaker === name && e.kind !== 'screen').map((e) => done(s.delete([id, e.id]))));
+    const theirs = all.filter((e) => e.speaker === name);
+    await Promise.all(theirs.map((e) => done(s.delete([id, e.id]))));
+    const kept = new Set(all.filter((e) => e.speaker !== name && e.image).map((e) => e.image));
+    const p = await store('pictures', 'readwrite');
+    await Promise.all(theirs.filter((e) => e.image && !kept.has(e.image)).map((e) => done(p.delete([id, e.image]))));
+  },
+  // Takes out everything from a moment on.
+  cut: async ({ id, from }) => {
+    const all = await done((await store('entries')).getAll(range(id)));
+    const s = await store('entries', 'readwrite');
+    await Promise.all(all.filter((e) => e.kind !== 'event' && (e.tEnd || e.t) >= from).map((e) => done(s.delete([id, e.id]))));
+  },
+  // The tab says it's alive. When it stops saying so, the meeting is closed and saved.
+  beat: async () => { if (chrome.alarms) await chrome.alarms.create('close', { delayInMinutes: 4 }); },
+  close: async () => {
+    const { active } = await chrome.storage.local.get('active');
+    if (!active || Date.now() - active.at < 170000) return;
+    await chrome.storage.local.remove('active');
+    await does.end({ id: active.id, facts: { endedAt: new Date(active.at).toISOString(), people: active.names || [], leftOut: (active.omit || []).length, ...(active.seat ? { seat: true } : {}) } });
   },
   end: async ({ id, facts }) => {
     const m = await done((await store('meetings')).get(id));
@@ -45,7 +66,7 @@ const does = {
     await done((await store('meetings', 'readwrite')).put({ ...m, ...facts }));
     // The app on this computer takes the meeting itself. Without it, the file goes to Downloads.
     if (facts && facts.seat) try { await app('meeting', await whole(id), 60000); return; } catch {}
-    await chrome.tabs.create({ url: chrome.runtime.getURL(`meetings.html?id=${encodeURIComponent(id)}&save=1`) });
+    try { await chrome.tabs.create({ url: chrome.runtime.getURL(`meetings.html?id=${encodeURIComponent(id)}&save=1`) }); } catch (e) { console.warn('The page with the meeting couldn’t be opened:', e.message); }
   },
   list: async () => (await done((await store('meetings')).getAll())).sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1)),
   read: async ({ id }) => ({
@@ -59,6 +80,8 @@ const does = {
     await done((await store('pictures', 'readwrite')).delete(range(id)));
   },
 };
+
+if (chrome.alarms) chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'close') line = line.then(() => does.close()).catch(() => {}); });
 
 // One at a time, so a late write can't undo a "leave this person out".
 let line = Promise.resolve();

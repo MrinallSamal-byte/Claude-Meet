@@ -73,6 +73,47 @@ test('screens: a playing video does not flood the record', () => {
   assert.ok(n >= 3 && n <= 8, String(n));
 });
 
+test('a new turn never replaces or swallows an earlier one', () => {
+  const tr = new CaptionTracker();
+  tr.update([{ key: 1, speaker: 'Asha', text: 'I think we should raise the price to 279' }], 0);
+  tr.update([{ key: 1, speaker: 'Asha', text: 'I think we should raise the price to 279' }, { key: 2, speaker: 'Asha', text: 'I think we should' }], 20000);
+  const [b] = tr.update([{ key: 1, speaker: 'Asha', text: 'I think we should raise the price to 279' }, { key: 2, speaker: 'Asha', text: 'I think we should make the button green' }], 21000);
+  assert.equal(tr.count, 2); assert.equal(b.text, 'I think we should make the button green');
+  tr.update([{ key: 3, speaker: 'Ravi', text: 'Yes, let us do that.' }], 30000); tr.update([], 40000); tr.update([{ key: 4, speaker: 'Ravi', text: 'Yes, let us do that.' }], 90000);
+  assert.equal(tr.count, 4);
+});
+test('words that were showing at the start don’t block later ones', () => {
+  const tr = new CaptionTracker(); const old = [{ key: 1, speaker: 'Asha', text: 'Yes.' }, { key: 2, speaker: 'Ravi', text: 'I think we can start with the page' }];
+  tr.skip(old, 0); assert.equal(tr.update(old, 500).length, 0);
+  assert.equal(tr.update([...old.slice(1), { key: 3, speaker: 'Ravi', text: 'I agree, 279 it is.' }], 60000).length, 1);
+  assert.equal(tr.update([{ key: 3, speaker: 'Ravi', text: 'I agree, 279 it is.' }, { key: 4, speaker: 'Asha', text: 'Yes.' }], 600000).length, 1);
+  // The whole list drawn again: the skipped line stays out.
+  const t2 = new CaptionTracker(); t2.skip(old, 0); t2.update(old, 500); assert.equal(t2.update(old.map((r) => ({ ...r, key: 'n' + r.key })), 90000).length, 0);
+});
+test('Meet drops the start and corrects the first word at once', () => {
+  const kept = 'So the first thing is that the price goes to 279 on every page and also in the footer';
+  assert.equal(stitch(kept, 'A price goes to 279 on every page and also in the footer of the site', 0).text, 'So the first thing is that A price goes to 279 on every page and also in the footer of the site');
+  const twice = 'The price goes up in March for everyone. The price goes to 299 in April for the new ones';
+  assert.equal(stitch(twice, 'The price goes to 299 in April for the new ones only', 0).text, twice + ' only');
+});
+test('a row that is given to somebody else is a new turn', () => {
+  const tr = new CaptionTracker(); say(tr, 1, 'Asha', 'Let us take it off.', 0); say(tr, 1, 'Ravi', 'No, keep it.', 3000);
+  assert.equal(tr.count, 2);
+});
+test('screens: one changed digit counts once it stays, a resting pointer doesn’t', () => {
+  const w = new ScreenWatcher(); const page = (rect) => { rect(40, 40, 200, 12, [20, 20, 20]); };
+  assert.ok(w.look(frame(page), 0)); let hit = null;
+  for (let t = 1000; t <= 14000; t += 1000) hit = w.look(frame((r) => { page(r); r(300, 100, 5, 9, [20, 20, 20]); }), t) || hit;
+  assert.ok(hit, 'the digit');
+  const v = new ScreenWatcher(); const at = (x) => frame((r) => { page(r); r(x, 200, 5, 9, [0, 0, 0]); }); assert.ok(v.look(at(100), 0)); let n = 0;
+  for (let t = 1000; t <= 20000; t += 1000) if (v.look(at(400), t)) n++;
+  assert.equal(n, 0, 'the pointer');
+});
+test('“pause notes” in the ways people type it', () => {
+  for (const s of ['pause notes', '“pause notes”', 'Pls pause notes', 'can you pause the notes?', 'please stop recording', 'notes band karo', 'Stop taking notes']) assert.ok(MT.PAUSE.test(s), s);
+  for (const s of ['don’t stop notes', 'we paused the notes page', 'I will send notes', 'stop at the note on page 2']) assert.ok(!MT.PAUSE.test(s), s);
+});
+
 // A four-hour call on a pretend clock, with a caption list that Meet keeps short.
 test('four hours of talk: nothing lost, nothing twice, and it stays quick', async () => {
   let now = Date.UTC(2026, 11, 28, 9);
@@ -80,7 +121,7 @@ test('four hours of talk: nothing lost, nothing twice, and it stays quick', asyn
   const kept = new Map();
   const people = new Set(['a']);
   let told = 0;
-  const page = { meeting: () => ({ code: 'abc-defg-hij', title: 'Long one' }), captions: () => ({ found: true, rows: rows.map((r) => ({ ...r })) }), chat: () => ({ open: true, messages: [] }), people: () => new Set(people), sharedScreen: () => null, selfName: () => 'Jay', openChat: async () => {}, sendChat: async () => { told++; return true; } };
+  const page = { meeting: () => ({ code: 'abc-defg-hij', title: 'Long one' }), captions: () => ({ found: true, rows: rows.map((r) => ({ ...r })) }), chat: () => ({ open: true, messages: [] }), people: () => new Set(people), names: () => [...people], sharedScreen: () => null, selfName: () => 'Jay', openChat: async () => {}, sendChat: async () => { told++; return true; } };
   const r = new MT.Recorder({ page, screens: MT.screens, now: () => now, store: { begin: async () => {}, put: (id, e) => kept.set(e.id, e), told: () => {}, end: async () => {}, active: () => {} } });
   await r.start({ how: 'chat', text: 'notice' }, 'Jay');
   r.timers.forEach(clearInterval);

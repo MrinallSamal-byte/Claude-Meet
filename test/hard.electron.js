@@ -25,6 +25,7 @@ async function call(html) {
     win, js, open: () => win.loadURL('https://meet.google.com/abc-defg-hij'),
     panel: () => js(`${P} ? ${P}.shadowRoot.querySelector('.box').innerText : ''`),
     press: (t) => js(`(()=>{const b=[...${P}.shadowRoot.querySelectorAll('button')].find(b=>b.textContent.includes(${JSON.stringify(t)}));if(!b)return false;b.click();return true})()`),
+    store: (code) => page.webContents.executeJavaScript(code, true),
     all: () => page.webContents.executeJavaScript(`ask({do:'list'}).then(l=>Promise.all(l.map(m=>load(m.id))))`, true),
   };
 }
@@ -70,7 +71,29 @@ app.whenReady().then(async () => {
       ok('Hindi turns grow into one', JSON.stringify(said) === JSON.stringify(['दाम दो सौ उन्यासी कर दो।', 'ठीक है, यही रखते हैं']), said);
       ok('the same screen shared again isn’t saved twice', Object.keys(m.pictures).length === 1 && m.entries.filter((e) => e.kind === 'screen').length === 2, m.entries.filter((e) => e.kind === 'screen'));
     };
-    await Promise.all([reload(), people()]);
+    const later = async () => {
+      const c = await call(html); await c.open(); await wait(1600);
+      await c.js(`document.getElementById('cc').click(); M.join('1'); 1`); await c.press('Tell everyone and start'); await wait(1800);
+      await c.js(`M.say('Asha Rao','Morning call'); 1`); await wait(900);
+      ok('the last words show in the panel', /Morning call/.test(await c.panel()), await c.panel());
+      await c.js(`document.getElementById('leave').click(); 1`); await wait(1300);
+      await c.store(`chrome.storage.local.get('active').then(({active})=>chrome.storage.local.set({active:{...active,at:Date.now()-3*3600e3,tab:'x'}}))`); await wait(200);
+      await c.open(); await wait(2500);
+      ok('a later call on the same link starts with nothing on', /Take notes/.test(await c.panel()), await c.panel());
+      await c.js(`document.getElementById('cc').click(); M.say('Client','Our budget is secret'); 1`); await wait(1200);
+      const all = await c.all(); ok('nobody new is on the record, and the first call is closed', all.length === 1 && !/budget/.test(JSON.stringify(all)) && !!all[0].endedAt, all.map((m) => m.entries));
+      // Now a short drop, and somebody new is there when it comes back.
+      await c.press('Tell everyone and start'); await wait(2000); const n = await c.js(`M.msgs.length`);
+      await c.press('Pause'); await wait(300); await c.js(`document.getElementById('chatb').click(); M.chat('Ravi','my salary is 90k'); 1`); await wait(300); await c.press('Resume'); await wait(2200);
+      ok('chat typed in a pause stays out', !/salary/.test(JSON.stringify(await c.all())), await c.js('M.msgs'));
+      await c.js(`document.getElementById('ta').value='half a thought'; M.chat('Ravi','“Pause notes” please'); 1`); await wait(900);
+      ok('quotes around the words don’t matter', /Paused/.test(await c.panel()), await c.panel());
+      await c.press('Resume'); await wait(1800);
+      ok('a half-written message comes back', (await c.js(`document.getElementById('ta').value`)) === 'half a thought', await c.js(`document.getElementById('ta').value`));
+      await c.press('Stop'); await wait(1500);
+      ok('after Stop the panel says so', /Saved/.test(await c.panel()) && !/Listening/.test(await c.panel()), await c.panel());
+    };
+    await Promise.all([reload(), people(), later()]);
     console.log(passed + ' passed');
   } catch (e) { console.error(e); process.exitCode = 1; }
   app.exit(process.exitCode || 0);

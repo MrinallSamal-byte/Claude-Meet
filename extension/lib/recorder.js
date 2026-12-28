@@ -4,7 +4,9 @@
   const MT = (root.MT = root.MT || {});
   const { CaptionTracker, clean, squash } = MT.captions;
 
-  const PAUSE = /^\s*(?:please\s+)?(?:pause|stop)\s+(?:the\s+)?notes?\b/i;
+  // "pause notes", with quotes or politely, in English and Hindi.
+  const PAUSE = /^\W*(?:(?:hey|hi|ok|okay|pls|plz|please|kindly|can|could|would|will|you|we|let'?s|just|bhai|sir|ji)\W+)*(?:pause|stop)\s+(?:the\s+|these\s+|your\s+|taking\s+|making\s+)?(?:notes?|note[- ]?taking|recording)\b|^\W*(?:notes?|recording)\s+(?:band|rok|bandh|ruko|roko)\b|^\W*(?:नोट्?स|रिकॉर्डिंग)\s+(?:बंद|रोक)/iu;
+  const FRESH = 180000; // back within this time, it's still the same call
   const LATE_GAP = 120000;
 
   class Recorder {
@@ -28,12 +30,20 @@
       this.seen = { captions: false, lastSpeech: 0, chat: false, screen: false };
       this.tracker = new CaptionTracker(this.part);
       this.watcher = new MT.screens.ScreenWatcher({ prefix: this.part });
-      this.chatIds = new Set();
+      this.chatIds = new Map(); // message -> its text, or null when it stays off the record
+      this.pauses = []; // [from, to], when nothing may be kept
+      this.failed = 0;
       this.names = new Set();
       this.known = new Set();
       this.lastTold = 0;
+      this.last = '';
       this.message = '';
     }
+
+    say(text, ms) { this.message = text; clearTimeout(this.fade); if (ms) this.fade = setTimeout(() => { if (this.message === text) { this.message = ''; this.onChange(); } }, ms); this.onChange(); }
+    // The people in the call, by name where Meet gives one.
+    here() { const names = this.page.names ? this.page.names() : []; return new Set(names.length ? names.filter((n) => n !== this.selfName && n !== 'You') : this.page.people()); }
+    mark() { for (const m of this.page.chat(this.now()).messages) this.chatIds.set(m.id, null); }
 
     t() { return this.now() - this.t0; }
 
@@ -46,9 +56,11 @@
       this.told = told;
       this.id = `${new Date(this.t0).toISOString().slice(0, 10)}-${code || 'meeting'}-${Math.random().toString(36).slice(2, 7)}`;
       // Whatever was said or typed before people were told stays out.
-      this.tracker.skip(this.page.captions().rows);
-      for (const m of this.page.chat(this.now()).messages) this.chatIds.add(m.id);
-      this.known = this.page.people();
+      this.code = code || '';
+      this.since = this.t0;
+      this.tracker.skip(this.page.captions().rows, 0);
+      this.mark();
+      this.known = this.here();
       this.lastTold = this.t0;
       await this.store.begin({ id: this.id, title, code, startedAt: new Date(this.t0).toISOString(), selfName: this.selfName, notice: { ...told, at: 0, repeats: [] } });
       this.run();
@@ -66,26 +78,33 @@
     // What a reloaded tab needs to go on with the same meeting.
     remember(as) {
       if (!this.store.active) return;
-      this.store.active(this.state === 'idle' ? null : { id: this.id, code: this.page.meeting().code, t0: this.t0, told: this.told, selfName: this.selfName, omit: [...this.omit], names: [...this.names], state: as || this.state, parts: this.parts || 1, at: this.now() });
+      this.store.active(this.state === 'idle' ? null : { id: this.id, code: this.code, tab: this.tab, since: this.since, pauses: this.pauses, known: [...this.known], lastTold: this.lastTold, t0: this.t0, told: this.told, selfName: this.selfName, omit: [...this.omit], names: [...this.names], seat: !!(this.extra && this.extra().seat), state: as || this.state, parts: this.parts || 1, at: this.now() });
     }
 
-    // People were already told, so the notes carry on by themselves after a reload.
+    // Only the call that was going on a moment ago. Anything later is another call.
+    fresh(was) { return !!was && was.code === (this.page.meeting().code || '') && this.now() - was.at < FRESH; }
+
+    // People were already told, so the notes carry on by themselves after a reload. Whoever
+    // is new since then is told now.
     async goOn(was) {
       this.parts = (was.parts || 1) + 1;
       this.reset('r' + this.parts + '-');
       Object.assign(this, { id: was.id, t0: was.t0, told: was.told, selfName: was.selfName });
       this.omit = new Set(was.omit);
       this.names = new Set(was.names);
-      this.known = this.page.people();
-      this.lastTold = this.now();
+      this.code = was.code || '';
+      this.since = was.since || was.t0;
+      this.pauses = was.pauses || [];
+      this.known = new Set(was.known || []);
+      this.lastTold = 0;
       this.store.put(this.id, { id: 'e' + this.t(), kind: 'event', t: this.t(), text: 'The Meet tab was closed or reloaded' });
       if (was.state === 'paused') {
         this.state = 'paused';
         this.remember();
       } else {
-        this.message = 'The notes carried on after the reload.';
-        setTimeout(() => { if (/carried on/.test(this.message)) this.message = ''; }, 15000);
         this.run();
+        this.say('It carried on after the reload.', 15000);
+        this.lateComers();
       }
       this.onChange();
     }
@@ -101,6 +120,7 @@
       for (const r of rows) if (!this.omit.has(r.speaker)) this.names.add(r.speaker);
       for (const block of this.tracker.update(rows.filter((r) => !this.omit.has(r.speaker)), t)) {
         this.seen.lastSpeech = t;
+        this.last = block.text;
         this.store.put(this.id, clean(block));
       }
       this.counts.speech = this.tracker.count;
@@ -111,21 +131,36 @@
       this.seen.chat = chat.open;
       let pausedBy = null;
       for (const m of chat.messages) {
-        if (this.chatIds.has(m.id)) continue;
-        this.chatIds.add(m.id);
         const speaker = this.who(m.speaker);
+        if (this.chatIds.has(m.id)) {
+          // Meet lets people edit what they wrote.
+          const old = this.chatIds.get(m.id);
+          if (old && old !== m.text && !this.omit.has(speaker)) { this.chatIds.set(m.id, m.text); this.store.put(this.id, { id: 'c' + m.id, kind: 'chat', t, speaker, text: m.text, links: m.links, edited: true }); }
+          continue;
+        }
+        this.chatIds.set(m.id, null);
         if (!this.omit.has(speaker)) this.names.add(speaker);
         if (this.told.text && squash(m.text) === squash(this.told.text)) continue;
+        if (this.again && squash(m.text) === squash(this.again)) continue;
         if (m.printed && m.printed + 59999 < this.t0) continue;
-        if (PAUSE.test(m.text)) { pausedBy = speaker; continue; }
-        if (this.omit.has(speaker)) continue;
         // Seen as it arrived: exact. Found when the panel was opened: only the minute is known.
         const live = wasOpen && !final;
+        if (m.printed && !live && this.pauses.some(([from, to]) => m.printed + 59999 >= from && m.printed < (to || Infinity))) continue;
+        if (PAUSE.test(m.text)) {
+          if (m.printed && m.printed + 59999 < this.since) continue; // from before the last "go on"
+          pausedBy = speaker;
+          // Asked while the chat was closed: what was kept since then goes again.
+          if (!live && m.printed) this.store.cut(this.id, Math.max(0, m.printed - this.t0));
+          continue;
+        }
+        if (this.omit.has(speaker)) continue;
+        this.chatIds.set(m.id, m.text);
         const at = live || !m.printed ? t : Math.min(t, Math.max(0, m.printed + 30000 - this.t0));
         this.store.put(this.id, { id: 'c' + m.id, kind: 'chat', t: at, speaker, text: m.text, links: m.links, approx: !live || undefined });
         this.counts.chat++;
       }
       if (pausedBy) return this.pause(pausedBy);
+      if (wall - (this.beat || 0) > 20000) { this.beat = wall; this.remember(); }
       this.onChange();
     }
 
@@ -140,6 +175,7 @@
       this.seen.screen = true;
       const t = this.t();
       const { video, presenter } = shared;
+      if (presenter && this.omit.has(this.who(presenter))) return;
       let hit;
       try {
         const small = this.small || (this.small = document.createElement('canvas').getContext('2d', { willReadFrequently: true }));
@@ -168,19 +204,24 @@
 
     // Someone who joins late can't see earlier chat messages, so the notice goes out again.
     async lateComers() {
-      if (this.state !== 'on' || this.told.how !== 'chat') return;
-      const here = this.page.people();
-      const fresh = [...here].some((p) => !this.known.has(p));
-      if (!fresh || this.now() - this.lastTold < LATE_GAP) return;
+      if (this.state !== 'on') return;
+      const here = this.here();
+      const fresh = [...here].filter((p) => !this.known.has(p));
+      if (!fresh.length || this.now() - this.lastTold < (this.failed ? 10000 : LATE_GAP)) return;
       this.lastTold = this.now();
-      here.forEach((p) => this.known.add(p));
-      if (await this.page.sendChat(this.told.text)) this.store.told(this.id, this.t());
-      else { this.message = 'Someone joined late and the notice couldn’t be posted. Please tell them.'; this.onChange(); }
+      if (this.told.how !== 'chat') { fresh.forEach((p) => this.known.add(p)); return this.say(`${fresh.length === 1 && /\p{L}/u.test(fresh[0]) && !/^spaces\//.test(fresh[0]) ? fresh[0] : 'Someone'} joined. Please tell them about the notes.`, 60000); }
+      if (await this.page.sendChat(this.told.text)) { this.failed = 0; fresh.forEach((p) => this.known.add(p)); this.store.told(this.id, this.t()); return this.remember(); }
+      // Nobody may be on the record without knowing.
+      if (++this.failed < 3) return;
+      this.failed = 0;
+      this.pause();
+      this.say('Paused, because someone joined and the notice couldn’t be posted. Tell them, then press Resume.');
     }
 
     pause(by) {
       if (this.state !== 'on') return;
       this.state = 'paused';
+      this.pauses.push([this.now(), 0]);
       this.remember();
       this.message = by ? `${by} asked to pause the notes.` : '';
       this.store.put(this.id, { id: 'e' + this.t(), kind: 'event', t: this.t(), text: by ? 'Notes paused by request in the chat' : 'Notes paused' });
@@ -207,15 +248,19 @@
 
     async resume(text) {
       if (this.state !== 'paused') return;
-      // Words said during the pause stay out, even if Meet still shows them.
+      // Words said and typed during the pause stay out, even if Meet still shows them.
+      const seen = await this.page.openChat();
       this.tracker = Object.assign(new CaptionTracker(this.part), { count: this.tracker.count });
-      this.tracker.skip(this.page.captions().rows);
-      for (const m of this.page.chat(this.now()).messages) this.chatIds.add(m.id);
+      this.tracker.skip(this.page.captions().rows, this.t());
+      this.mark();
+      this.since = this.now();
+      const open = this.pauses[this.pauses.length - 1];
+      if (open && !open[1]) { if (seen) this.pauses.pop(); else open[1] = this.since; } // what was typed is marked already
       this.watcher.clear();
       this.message = '';
       this.run();
-      this.store.put(this.id, { id: 'e' + this.t(), kind: 'event', t: this.t(), text: 'Notes on again' });
       this.onChange();
+      this.again = text || '';
       if (text && this.told.how === 'chat') await this.page.sendChat(text);
     }
 
@@ -230,20 +275,29 @@
     async finish() {
       if (this.state === 'idle' || this.closing) return null;
       this.closing = true;
-      if (this.state === 'on') {
-        await this.page.openChat();
-        this.readWords(true);
-      }
-      this.timers.forEach(clearInterval);
-      this.state = 'idle';
-      this.remember();
       const id = this.id;
-      await this.store.end(id, { endedAt: new Date(this.now()).toISOString(), people: [...this.names], leftOut: this.omit.size, ...(this.extra ? this.extra() : {}) });
-      this.closing = false;
-      this.parts = 1;
-      this.onChange();
-      return id;
+      try {
+        if (this.state === 'on') {
+          await this.page.openChat();
+          this.readWords(true);
+        }
+        this.timers.forEach(clearInterval);
+        await this.store.end(id, { endedAt: new Date(this.now()).toISOString(), people: [...this.names], leftOut: this.omit.size, ...(this.extra ? this.extra() : {}) });
+        this.state = 'idle';
+        this.saved = this.now();
+        this.message = '';
+        this.remember();
+        this.parts = 1;
+        return id;
+      } catch (e) {
+        if (this.state !== 'left') this.state = 'paused';
+        this.message = 'It couldn’t be saved. Press Stop once more, or reload this tab.';
+        return null;
+      } finally { this.closing = false; this.onChange(); }
     }
+
+    // The same call was opened in another tab, which goes on with this record.
+    letGo() { this.timers.forEach(clearInterval); this.state = 'idle'; this.onChange(); }
   }
 
   MT.Recorder = Recorder;

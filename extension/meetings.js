@@ -6,7 +6,12 @@ const nameOf = (m) => m.title || 'Meeting ' + (m.code || '');
 const day = (m) => new Date(m.startedAt).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
 async function load(id) {
-  const { meeting, entries, pictures } = await ask({ do: 'read', id });
+  // Read here and not through a message, which may carry 64 MB at most.
+  const db = await new Promise((ok, no) => { const r = indexedDB.open('meet-teammate', 1); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); r.onupgradeneeded = () => { r.transaction.abort(); }; });
+  const get = (name, how) => new Promise((ok, no) => { const r = how(db.transaction(name).objectStore(name)); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+  const all = (s) => s.getAll(IDBKeyRange.bound([id, ''], [id, '\uffff']));
+  const [meeting, entries, pictures] = [await get('meetings', (s) => s.get(id)), await get('entries', all), await get('pictures', all)];
+  db.close();
   if (!meeting) return null;
   const strip = ({ meeting: _, ...e }) => e;
   return {

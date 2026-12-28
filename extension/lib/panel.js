@@ -1,8 +1,8 @@
 // The small panel inside the Meet tab. Only this browser shows it.
 (function (root) {
   const MT = (root.MT = root.MT || {});
-  const NOTICE = 'I’m using a note-taking helper in this call. It saves the captions, this chat and the shared screen on my computer, and an AI sorts the notes after the call. If you’d rather it didn’t, type “pause notes” here and it stops.';
-  const AGAIN = 'Notes are on again. Type “pause notes” here to stop them.';
+  const NOTICE = 'I’m using a note-taking helper in this call. It saves the captions, this chat and the shared screen on my computer. After the call an AI, Claude or Google’s, sorts them under my account. If you’d rather not, type pause notes here and it stops.';
+  const AGAIN = 'Notes are on again. Type pause notes here to stop them.';
 
   const CSS = `
   :host{all:initial}
@@ -25,6 +25,7 @@
   button.link{background:none;padding:0;text-align:left;font-weight:400;color:#55534b;text-decoration:underline;text-underline-offset:2px}
   button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #2d5bd7;outline-offset:2px}
   .row{display:flex;gap:8px}.row>*{flex:1}
+  .last{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .body.in{padding:0}.links{display:flex;justify-content:space-between}
   .say{background:#fdf1dc;color:#6b3d00;border-radius:8px;padding:8px 10px}
   select{width:100%;border:1px solid #dcd9ce;border-radius:8px;padding:7px;background:#fff}
@@ -63,11 +64,13 @@
         problem = 'The notice couldn’t be posted. Copy it into the chat yourself, or tell everyone, then press “I’ve told everyone”.'; words = true;
         return draw();
       }
-      try { await recorder.start({ how, text: how === 'chat' ? saved.notice : '' }, page.selfName() || saved.name); } catch { problem = 'Notes couldn’t start. Reload this tab and try again.'; }
+      other = false; try { await recorder.start({ how, text: how === 'chat' ? saved.notice : '' }, page.selfName() || saved.name); } catch { problem = 'Notes couldn’t start. Reload this tab and try again.'; }
       busy = false;
       draw();
     }
 
+    const savedView = () => [head('Saved'), el('div', { className: 'body' }, el('p', { textContent: 'The meeting is in your Downloads. It’s on the list in Meet Teammate, too.' }), el('button', { textContent: 'Start again', onclick: () => { recorder.saved = 0; draw(); } }))];
+    const moved = () => [head('Going on in your other Meet tab')];
     function ready() {
       return [head('Take notes'), el('div', { className: 'body' },
         el('p', { textContent: 'This posts a short notice in the chat, then starts.' }),
@@ -84,10 +87,11 @@
     // Only the one thing that needs a hand right now, if anything does.
     function attention(t) {
       const { seen, counts } = recorder;
-      if (!seen.captions && t > 8000) return ['Captions are off, so nothing is written down.', el('button', { textContent: 'Turn captions on', onclick: () => page.turnCaptionsOn() }), el('button', { className: 'link', textContent: 'They’re showing? Point to them', onclick: () => page.point('captions') })];
-      if (seen.captions && !counts.speech && t > 45000) return ['No words have arrived yet.', el('button', { className: 'link', textContent: 'Captions are showing? Point to them', onclick: () => page.point('captions') })];
+      if (!seen.captions && t > 8000) return ['Captions are off, so nothing is written down.', el('button', { textContent: 'Turn captions on', onclick: () => page.turnCaptionsOn() }), el('button', { className: 'link', textContent: 'I can see captions. Let me click them', onclick: () => page.point('captions') })];
+      if (seen.captions && !counts.speech && t > 45000) return ['No words have arrived yet.', el('button', { className: 'link', textContent: 'I can see captions. Let me click them', onclick: () => page.point('captions') })];
       if (counts.speech && t - seen.lastSpeech > 300000) return [`No words for ${Math.floor((t - seen.lastSpeech) / 60000)} minutes. Are the captions still on?`];
-      if (!seen.chat && t > 8000) return ['Open the chat once, so that its messages are kept.'];
+      if (!seen.chat && t > 8000) return ['The chat is closed, so “pause notes” can’t be seen.', el('button', { textContent: 'Open the chat', onclick: () => page.openChat() })];
+      if (!seen.screen && page.presenting()) return ['Is a screen being shared? It isn’t clear which picture it is.', el('button', { textContent: 'Point to it', onclick: () => page.point('screen') })];
       return [];
     }
     function running() {
@@ -97,10 +101,11 @@
       const [note, ...fix] = paused ? [] : attention(t);
       const names = [...recorder.names].filter((n) => n && n !== recorder.selfName && n !== 'Unknown speaker').sort();
       return [head(paused ? 'Paused' : 'Listening', el('span', { textContent: clock(t) })), el('div', { className: 'body' },
-        (recorder.message || note) && el('div', { className: 'say', role: 'status', textContent: recorder.message || note }), ...(recorder.message ? [] : fix),
+        recorder.message && el('div', { className: 'say', role: 'status', textContent: recorder.message }),
+        note && el('div', { className: 'say', role: 'status', textContent: note }), ...fix,
+        !note && !recorder.message && recorder.last && el('p', { className: 'last', textContent: recorder.last.length > 34 ? '…' + recorder.last.slice(-34) : recorder.last }),
         el('div', { className: 'row' }, paused ? el('button', { textContent: 'Resume', onclick: () => recorder.resume(AGAIN) }) : el('button', { textContent: 'Pause', onclick: () => recorder.pause() }), el('button', { className: 'main', textContent: 'Stop', onclick: () => recorder.finish() })),
         !more ? el('button', { className: 'link', textContent: 'More', onclick: () => { more = true; draw(); } }) : el('div', { className: 'body in' }, el('p', { textContent: `Saved so far: ${of(recorder.counts.speech, 'turn')}, ${of(recorder.counts.chat, 'chat message')}, ${of(recorder.counts.screens, 'screen')}.` }),
-          !seen.screen && el('button', { className: 'link', textContent: 'A screen is shared? Point to it', onclick: () => page.point('screen') }),
           names.length > 0 ? el('select', { 'aria-label': 'Leave someone out', onchange: (e) => { if (e.target.value) recorder.leaveOut(e.target.value); } }, el('option', { value: '', textContent: 'Leave someone out…' }), ...names.map((n) => el('option', { value: n, textContent: n }))) : el('p', { textContent: 'Here you can leave someone out, once they’ve spoken.' })))];
     }
 
@@ -117,11 +122,12 @@
       if (active && /^(TEXTAREA|INPUT|SELECT)$/.test(active.tagName) && state === last) return; // don't pull a field away from someone typing
       const place = active && active.textContent;
       last = state;
-      box.replaceChildren(...(chair && chair.join ? seated() : state === 'idle' ? ready() : state === 'left' ? away() : running()));
+      box.replaceChildren(...(chair && chair.join ? seated() : state === 'idle' ? (other ? moved() : recorder.saved ? savedView() : ready()) : state === 'left' ? away() : running()));
       if (place) [...box.querySelectorAll('button')].find((b) => b.textContent === place)?.focus();
     }
-    recorder.onChange = () => {};
+    recorder.onChange = () => { if (recorder.state !== last) draw(); };
     let timer;
+    let other = false;
 
     box.addEventListener('pointerdown', (e) => {
       if (!e.target.closest('.head') || e.target.closest('button')) return;
@@ -138,6 +144,7 @@
 
     return {
       show() { document.documentElement.append(host); draw(); clearInterval(timer); timer = setInterval(() => recorder.state !== 'idle' && draw(), 1000); },
+      elsewhere() { other = true; draw(); },
       hide() { clearInterval(timer); host.remove(); },
       draw,
       seat(plan, why = '') { chair = plan || chair; trouble = why; if (host.isConnected) draw(); },
