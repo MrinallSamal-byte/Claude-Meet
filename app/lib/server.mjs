@@ -130,11 +130,6 @@ export async function serve({ port = 0, demo = null, hub: set = {} } = {}) {
       const host = String(req.headers.host || '');
       if (![`127.0.0.1:${server.address().port}`, `localhost:${server.address().port}`].includes(host)) return send(403, { error: 'Wrong address.' });
       const url = new URL(req.url, 'http://' + host);
-      if (!url.pathname.startsWith('/api/')) {
-        const name = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
-        if (!['index.html', 'app.css', 'app.js', 'icon.png'].includes(name)) return send(404, 'Not found', 'text/plain');
-        return send(200, fs.readFileSync(path.join(UI, name)), TYPES[path.extname(name)]);
-      }
       if (url.pathname.startsWith('/seat/')) {
         // The teammate's Chrome profile, known by its own key. It reaches nothing else.
         const k = Buffer.from(String(req.headers['x-teammate-seat'] || ''));
@@ -145,6 +140,11 @@ export async function serve({ port = 0, demo = null, hub: set = {} } = {}) {
         let size = 0;
         for await (const c of req) { size += c.length; if (size > (what === 'meeting' ? 320e6 : 2e6)) return send(413, {}); parts.push(c); }
         return send(200, (await hub[what](JSON.parse(Buffer.concat(parts).toString('utf8') || '{}'))) || {});
+      }
+      if (!url.pathname.startsWith('/api/')) {
+        const name = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
+        if (!['index.html', 'app.css', 'app.js', 'icon.png'].includes(name)) return send(404, 'Not found', 'text/plain');
+        return send(200, fs.readFileSync(path.join(UI, name)), TYPES[path.extname(name)]);
       }
       const given = Buffer.from(String(req.headers['x-teammate'] || ''));
       if (given.length !== token.length || !crypto.timingSafeEqual(given, Buffer.from(token))) return send(401, { error: 'Open the page from the app again.' });

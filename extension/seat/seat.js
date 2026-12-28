@@ -39,12 +39,14 @@
         if (speaking !== o.id) {
           if (gone.has(o.id)) return;
           speaking = o.id; gone.add(o.id);
-          if (!(await page.mic(true))) { speaking = null; return send({ spoke: { id: o.id, what: 'nomic' } }); }
-        }
+          opening = page.mic(true);
+          if (!(await opening)) { speaking = null; return send({ spoke: { id: o.id, what: 'nomic' } }); }
+        } else await opening; // the first piece decides whether the microphone opens
         if (speaking === o.id) toPage(o);
       }
     }
     const gone = new Set();
+    let opening = null;
 
     async function leave(byOrder) { mine = byOrder; if (recorder.state !== 'idle') await recorder.finish(); page.leaveCall(); }
 

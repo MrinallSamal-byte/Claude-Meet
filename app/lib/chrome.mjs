@@ -23,11 +23,11 @@ export function meetLink(text) {
 
 export function openMeet(profile, link) {
   const at = meetLink(link);
-  const file = chrome();
   if (!at) throw new Error('This isn’t a Meet link.');
-  if (!file) throw new Error('Chrome wasn’t found on this computer.');
   if (!/^[\w .-]{1,80}$/.test(profile)) throw new Error('Choose a Chrome profile first.');
-  if (process.env.MEET_TEAMMATE_OPENED) { fs.appendFileSync(process.env.MEET_TEAMMATE_OPENED, JSON.stringify([profile, at.link]) + '\n'); return; }
+  if (process.env.MEET_TEAMMATE_OPENED) { fs.appendFileSync(process.env.MEET_TEAMMATE_OPENED, JSON.stringify([profile, at.link]) + '\n'); return; } // the tests look here instead of starting Chrome
+  const file = chrome();
+  if (!file) throw new Error('Chrome wasn’t found on this computer.');
   const c = spawn(file, [`--profile-directory=${profile}`, '--autoplay-policy=no-user-gesture-required', '--new-window', at.link], { detached: true, stdio: 'ignore', windowsHide: true });
   c.on('error', () => {});
   c.unref();

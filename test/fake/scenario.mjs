@@ -7,6 +7,7 @@ const which = process.env.MEET_TEAMMATE_FAKE_CASE || '';
 const swap = (a, b) => (s) => { if (!s.includes(a)) throw new Error('not found: ' + a); return s.replace(a, b); };
 
 export default function scenario({ kind, step, prompt, task, list, put, n }) {
+  if (step === 'opinion') { const l = /(S\d+) [^:\n]+: ([^\n]*eight kilometres[^\n]*)/.exec(prompt); return { value: { raise: !!l, kind: l ? 'missing' : 'none', topic: 'delivery fee', say: 'Nobody has said what the delivery fee is above eight kilometres. That’s needed before it can be built.', sure: true, line: l ? l[1] : '', quote: l ? l[2] : '', file: '', line_text: '', older: '', pending: 'keep' } }; }
   if (which === 'signin' && step === 'sort') return { error: 'Authentication error · Claude Code isn\'t signed in' };
   if (which === 'garbage' && step === 'sort') return { raw: 'I think the team agreed on many things!' };
   if (which === 'hang' && step === 'sort') return { hang: true };

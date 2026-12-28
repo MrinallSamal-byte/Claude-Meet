@@ -14,6 +14,7 @@ textarea{width:80%}</style></head><body>
 <button aria-label="Turn off camera" data-is-muted="false" id="camb"><i class="google-symbols">videocam</i></button>
 <button aria-label="Turn on captions" id="cc"><i class="google-symbols">closed_caption_off</i></button>
 <button aria-label="Chat with everyone" id="chatb"><i class="google-symbols">chat</i></button>
+<button aria-label="Raise hand (ctrl + alt + h)" aria-pressed="false" id="hand"><i class="google-symbols">back_hand</i></button>
 <button aria-label="Leave call" id="leave"><i class="google-symbols">call_end</i></button></div>
 <aside class="side" id="side" role="complementary"><div>In-call messages</div><div id="log"></div><textarea aria-label="Send a message" id="ta"></textarea><button aria-label="Send a message" id="send"><i class="google-symbols">send</i></button></aside>
 <script>
@@ -29,7 +30,21 @@ M.draw=()=>{const log=$('log');log.innerHTML='';if($('side').style.display!=='bl
 M.chat=(who,text,at)=>{M.msgs.push({who,text,at:at||new Date()});M.draw();};
 $('chatb').onclick=()=>{$('side').style.display=$('side').style.display==='block'?'none':'block';M.draw();};
 $('send').onclick=()=>{const v=$('ta').value;if(v){$('ta').value='';M.chat('me',v);}};
-$('leave').onclick=()=>document.querySelector('.bar').remove();
+$('leave').onclick=()=>{M.left=true;document.querySelector('.bar').remove();};
+$('hand').onclick=()=>{const b=$('hand');const up=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',up);M.hands=(M.hands||0)+(up?1:0);M.handUp=up;};
+$('mic').addEventListener('click',()=>{if(M.locked)$('mic').dataset.isMuted='true';});
+// ---- before the call, as somebody with their own account sees it: ?lobby=ask or ?lobby=now
+const q=new URLSearchParams(location.search);
+M.enter=()=>{document.querySelector('.bar').style.display='';const l=$('lobby');if(l)l.remove();$('tiles').style.display='';
+ // Meet asks for the microphone and sends what it gets. Here it's only measured.
+ navigator.mediaDevices.getUserMedia({audio:true}).then((s)=>{M.mic=s;const c=new AudioContext();const a=c.createScriptProcessor(1024,1,1);c.createMediaStreamSource(s).connect(a);a.connect(c.destination);a.onaudioprocess=(e)=>{const d=e.inputBuffer.getChannelData(0);let m=0;for(const v of d)m=Math.max(m,Math.abs(v));const on=m>0.01&&$('mic').dataset.isMuted==='false';const t=performance.timeOrigin+performance.now();if(on){if(!M.sounds||t-M.sounds.at(-1)[1]>400)(M.sounds=M.sounds||[]).push([t,t]);else M.sounds.at(-1)[1]=t;}};});
+ // Somebody else's sound.
+ const c=new AudioContext();const o=c.createOscillator();const g=c.createGain();g.gain.value=0;const out=c.createMediaStreamDestination();o.connect(g).connect(out);o.start();const el=document.createElement('audio');el.autoplay=true;el.srcObject=out.stream;document.body.append(el);M.talk=(on)=>{g.gain.value=on?0.3:0;};};
+if(q.get('lobby')){document.querySelector('.bar').style.display='none';$('tiles').style.display='none';const l=document.createElement('div');l.id='lobby';l.style.cssText='position:absolute;inset:0;display:grid;place-content:center;gap:12px';
+ l.innerHTML='<div data-self-name="'+(q.get('name')||'Nova (AI)')+'">Ready to join?</div><button aria-label="Turn off microphone" data-is-muted="false" id="lm"><i class="google-symbols">mic</i></button><button aria-label="Turn off camera" data-is-muted="false" id="lc"><i class="google-symbols">videocam</i></button><button id="jb"><span>'+(q.get('lobby')==='ask'?'Ask to join':'Join now')+'</span></button>';document.body.append(l);
+ for(const b of ['lm','lc'])$(b).onclick=()=>{$(b).dataset.isMuted='true';};
+ $('jb').onclick=()=>{M.presses=(M.presses||0)+1;M.quietAtDoor=$('lm').dataset.isMuted==='true'&&$('lc').dataset.isMuted==='true';if(q.get('lobby')==='ask'){l.innerHTML='<p>Asking to be let in</p>';M.admit=()=>M.enter();M.deny=()=>{l.innerHTML='<p>Someone in the call denied your request to join</p>';};}else M.enter();};
+ document.querySelector('[data-self-name]:not(#lobby *)').dataset.selfName=q.get('name')||'Nova (AI)';}
 const cv=document.createElement('canvas');cv.width=1280;cv.height=720;const x=cv.getContext('2d');
 M.slide=(s)=>{M.cur=s;x.fillStyle='#fff';x.fillRect(0,0,1280,720);x.fillStyle='#222';x.font='48px sans-serif';x.fillText(s.title,80,140);x.fillStyle=s.button||'#2255cc';x.fillRect(80,420,240,70);x.fillStyle='#fff';x.font='28px sans-serif';x.fillText(s.label||'Order now',110,465);if(s.cursor){x.fillStyle='#000';x.fillRect(s.cursor[0],s.cursor[1],10,14);}};
 setInterval(()=>M.cur&&M.slide(M.cur),100);

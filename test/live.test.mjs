@@ -95,6 +95,11 @@ test('no raise-hand button, no microphone: nothing breaks', async () => {
   const c = call(); await c.talkAbout(); c.seat.raiseFailed(); assert.equal(c.seat.pending, null); assert.equal(c.seat.unsaid.length, 1);
   const d = call(); await d.talkAbout(); await d.say('Asha Rao', 'Claude, go ahead.', 700); d.seat.spoke({ id: d.did('say')[0].id, what: 'nomic' }); assert.match(d.did('chat')[0].text, /delivery fee is above eight[\s\S]*“deliver up to eight/);
 });
+test('no microphone for a surprise question: the whole answer goes into the chat', async () => {
+  let go; const c = call(); c.talk.ask = async (p, on) => { on('The header is shared by all pages. '); await new Promise((r) => { go = r; }); on('So it changes everywhere.'); };
+  await c.say('Ravi', 'Claude, is the header the same on every page?', 1500); c.seat.spoke({ id: c.did('say')[0].id, what: 'nomic' }); go(); await c.wait(500);
+  assert.equal(c.did('chat')[0].text, 'The header is shared by all pages. So it changes everywhere.');
+});
 test('the plan’s limit runs out: it keeps listening, says so once when asked', async () => {
   const limit = Object.assign(new Error('limit'), { kind: 'limit' });
   const c = call({ view: limit, answer: limit }); await c.talkAbout(); assert.equal(c.did('raise').length, 0); assert.match(c.seat.note, /limit/); const n = c.seen.length;

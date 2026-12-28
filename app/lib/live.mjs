@@ -238,7 +238,7 @@ export class Seat {
       const clean = s.replace(/[*_#`]/g, '').trim();
       if (!clean || HUMAN.test(clean) || orders(clean).length || n >= 5 || size + clean.split(' ').length > this.rules.words + 10) return;
       n++; size += clean.split(' ').length;
-      line = line.then(async () => { if (!this.saying || this.saying.id !== id) return; const sound = await this.speak(clean); if (!this.saying || this.saying.id !== id) return; this.saying.text += (this.saying.text ? ' ' : '') + clean; this.mine.push({ text: clean, t: this.now() }); this.send({ do: 'say', id, clips: [sound], more: true }); }).catch((e) => { failed = failed || e; });
+      line = line.then(async () => { if (!this.saying || this.saying.id !== id) return; const sound = this.saying.mute ? null : await this.speak(clean); if (!this.saying || this.saying.id !== id) return; this.saying.text += (this.saying.text ? ' ' : '') + clean; this.mine.push({ text: clean, t: this.now() }); if (sound && !this.saying.mute) this.send({ do: 'say', id, clips: [sound], more: true }); }).catch((e) => { failed = failed || e; });
     });
     try {
       await this.talk.ask(talkPrompt({ question: text, by: d.by, recent: story(this.tl(lines), { brief: true }), code: this.open ? match(this.site, about, 5) : [], older: this.open ? this.olderAbout(about) : [], unsaid: last && now - this.t0 - last.t < 240000 ? last.say : null, open: this.open }), (t) => cut.add(t));
@@ -247,6 +247,8 @@ export class Seat {
     await line;
     if (!this.saying || this.saying.id !== id) return;
     if (!n || (failed && !this.saying.text)) { this.log('no answer: ' + (failed ? failed.message : 'empty')); this.saying = null; return this.sorry(d); }
+    if (this.saying.mute) { const { text: all } = this.saying; this.saying = null; return this.write({ say: all }); }
+    this.saying.whole = true;
     this.send({ do: 'say', id, clips: [], more: false });
   }
 
@@ -273,6 +275,7 @@ export class Seat {
     if (!s || s.id !== id) return;
     const now = this.now();
     if (what === 'started') { s.started = at || now; this.delays.push({ why: s.why, ms: s.started - s.heard }); return; }
+    if (what === 'nomic' && s.why === 'question' && !s.whole) { s.mute = true; return; } // the rest is still being written
     if (what === 'nomic') { this.saying = null; if (s.text) this.write({ say: s.text, proof: s.proof }); return; }
     this.saying = null;
     if (this.talk && what !== 'ended') this.talk.hush();
