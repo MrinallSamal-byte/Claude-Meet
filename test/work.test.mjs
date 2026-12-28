@@ -170,6 +170,28 @@ test('audit doesn’t accept proof that isn’t in the code', async () => {
   const r = await all('audit-lies');
   assert.ok(Object.values(r.run.audit.items).every((i) => !i.ok));
 });
+test('an unclear place becomes a question, and the answer is used', async () => {
+  const r = await all('asks-where');
+  assert.equal(state(r.run, 'D3'), 'question');
+  const row = r.rows.open.find((i) => i.id === 'D3');
+  assert.equal(row.kind, 'where'); assert.deepEqual(row.options, ['Top', 'Footer']);
+  assert.equal(calls().filter((c) => c.step === 'build' && /order button/.test(c.task)).length, 0, 'no code is touched before the answer');
+  r.m.answers = { D3: { do: 'build', where: 'Top' } };
+  await W.build(r.m, r.dir, { use: both });
+  assert.equal(state(r.m.run, 'D3'), 'done');
+});
+test('a place that isn’t in the project is not believed', async () => {
+  const r = await all('invents-place');
+  assert.equal(state(r.run, 'D3'), 'question'); assert.match(r.run.items.D3.question, /wasn’t found/);
+});
+test('a place that the code search contradicts becomes a question', async () => {
+  const r = await all('wrong-place');
+  assert.equal(state(r.run, 'D1'), 'question'); assert.match(r.run.items.D1.question, /different places/); assert.match(r.run.items.D1.options.join(' '), /content\.json/);
+});
+test('audit catches a right change in the wrong place', async () => {
+  const r = await all('lands-elsewhere');
+  assert.equal(r.run.audit.items.D1.ok, false); assert.match(r.run.audit.items.D1.notes.join(' '), /not in src\/content\.json/);
+});
 test('answers after the first build go on the same branch', async () => {
   const r = await all('');
   r.m.answers = { D10: { do: 'build', text: 'Change it to 8 km' }, D11: { do: 'skip' } };

@@ -22,7 +22,7 @@ const stem = (w) => (/\d|^#/.test(w) ? w : w.replace(/(ies|ing|ed|es|s|y|e)$/, '
 
 export const orders = (text) => ORDERS.filter(([re]) => re.test(text)).map(([, why]) => why);
 
-function findQuote(tl, line, quote) {
+export function findQuote(tl, line, quote) {
   const q = plain(quote);
   if (!q) return null;
   const at = tl.byId[line];
@@ -62,6 +62,7 @@ export function gate(tl, answer, opts = {}) {
       earlier: keep(raw.earlier),
       quotes: keep(raw.quotes),
       screens: arr(raw.screens).map((p) => t(p, 8)).filter((p) => tl.pictures[p]),
+      place: { words: t(raw.place && raw.place.words, 300), page: t(raw.place && raw.place.page, 120), part: t(raw.place && raw.place.part, 120), visible: arr(raw.place && raw.place.visible).map((v) => t(v, 200)).filter(Boolean).slice(0, 8), address: t(raw.place && raw.place.address, 300) },
       question: t(raw.question, 400),
       options: arr(raw.options).map((o) => t(o, 200)).filter(Boolean).slice(0, 6),
       reason: t(raw.reason, 400),
@@ -167,6 +168,7 @@ export function applyAnswers(items, answers = {}) {
   return items.map((item) => {
     const a = answers[item.id];
     if (!a) return item;
+    if (a.where) item = { ...item, whereAnswer: t(a.where, 600) };
     if (a.do === 'skip') return { ...item, status: item.status === 'finalized' || item.status === 'conflict' ? 'skipped' : item.status };
     if (a.do === 'build' && (item.status === 'conflict' || item.status === 'finalized')) {
       const text = t(a.text, 1500);

@@ -1,0 +1,10 @@
+:root { --brand: #7a4b2a; --ink: #241c15; --card: #f7f1ea; }
+body { color: var(--ink); font-family: Georgia, serif; }
+.btn { display: inline-block; padding: 12px 20px; border-radius: 8px; background: var(--brand); color: white; }
+.btn-dark { background: var(--ink); }
+.hero { padding: 96px 24px; }
+.hero h1 { font-size: 56px; }
+.lead { color: #6b5d50; }
+.plan { background: var(--card); padding: 24px; }
+.plan-price { font-size: 32px; }
+.site-footer { background: var(--ink); color: white; }

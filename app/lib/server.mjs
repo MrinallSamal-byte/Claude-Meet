@@ -10,6 +10,7 @@ import { inspect } from './project.mjs';
 import { html, review, summary } from './report.mjs';
 import * as W from './work.mjs';
 import { clock } from './timeline.mjs';
+import { gather, recall } from './recall.mjs';
 
 const UI = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'ui');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png' };
@@ -33,7 +34,7 @@ export async function serve({ port = 0, demo = null } = {}) {
     if (job && !job.done) throw Object.assign(new Error('Something is already running. Stop it first, or wait.'), { status: 409 });
     const abort = new AbortController();
     const mine = (job = { meeting: meeting.id, step, say: 'Starting', error: null, done: false, abort });
-    fn({ say: (s) => (mine.say = s), signal: abort.signal, use: uses(), wish: W.settings() })
+    return fn({ say: (s) => (mine.say = s), signal: abort.signal, use: uses(), wish: W.settings() })
       .catch((e) => { mine.error = { kind: e.kind || 'failed', message: e.message }; if (!e.kind) console.error(e); })
       .finally(() => { mine.done = true; });
   }
@@ -57,7 +58,7 @@ export async function serve({ port = 0, demo = null } = {}) {
       const m = get(id);
       const all = m.answers;
       if (!answer) delete all[item];
-      else if (['build', 'skip'].includes(answer.do)) all[String(item).slice(0, 8)] = { do: answer.do, text: String(answer.text || '').slice(0, 1500) };
+      else if (['build', 'skip'].includes(answer.do)) { const was = all[item] || {}; all[String(item).slice(0, 8)] = { do: answer.do, text: String(answer.text ?? was.text ?? '').slice(0, 1500), where: String(answer.where ?? was.where ?? '').slice(0, 600) }; }
       m.answers = all;
       return view(m);
     },
@@ -66,6 +67,13 @@ export async function serve({ port = 0, demo = null } = {}) {
       const p = await inspect(String(folder || '').trim().replace(/^~(?=[\\/]|$)/, os.homedir()));
       if (p.ok) W.saveSettings({ projects: [p.root, ...W.settings().projects.filter((x) => x !== p.root)].slice(0, 8) });
       return p;
+    },
+    locate: ({ id, folder }) => { const m = get(id); start(m, 'locate', (o) => W.locate(m, folder, o)); return {}; },
+    ask: ({ question, id }) => {
+      const q = String(question || '').trim();
+      if (!q) throw new Error('Type a question first.');
+      start({ id: id || '' }, 'ask', async (o) => { o.say('Reading your meetings'); const mine = job; mine.answer = { question: q, ...(await recall(q, { ...o, only: id || undefined })) }; });
+      return {};
     },
     build: ({ id, folder }) => { const m = get(id); start(m, 'build', async (o) => { await W.build(m, folder, o); await W.audit(m, o); }); return {}; },
     audit: ({ id }) => { const m = get(id); start(m, 'audit', (o) => W.audit(m, o)); return {}; },
@@ -92,6 +100,7 @@ export async function serve({ port = 0, demo = null } = {}) {
       const [, , what, id, extra] = url.pathname.split('/').map(decodeURIComponent);
       if (req.method === 'GET') {
         if (what === 'state') return send(200, { demo: !!demo, engines, use: uses(), settings: W.settings(), job: job && { ...job, abort: undefined }, downloads: downloads(), meetings: W.Meeting.list().map((m) => { try { const tl = m.timeline; return { id: m.id, title: tl.title, startedAt: tl.startedAt, stage: stage(m), summary: m.sorted ? summary(m) : null }; } catch { return null; } }).filter(Boolean).sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1)) });
+        if (what === 'asking') { const g = gather(url.searchParams.get('q') || '', id); return send(200, { meetings: g.meetings, sent: g.parts.length, whole: g.whole, size: g.size }); }
         if (what === 'meeting') return send(200, view(get(id)));
         if (what === 'picture') { const p = get(id).timeline.pictures[extra]; return p ? send(200, Buffer.from(p.base64, 'base64'), 'image/' + p.type) : send(404, {}); }
         if (what === 'report') return send(200, html(get(id)), 'text/html; charset=utf-8');

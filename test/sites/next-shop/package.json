@@ -1,0 +1,1 @@
+{ "name": "sample-next-shop", "private": true, "dependencies": { "next": "15", "react": "19" } }

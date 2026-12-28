@@ -10,15 +10,16 @@ export function review(m) {
   const run = m.run;
   const items = plan(m);
   const audit = run && run.audit;
+  const places = m.places;
   const rows = { built: [], open: [], left: [] };
   for (const i of items) {
     const r = run && run.items[i.id];
-    const base = { id: i.id, title: i.title, change: i.change, quotes: i.quotes, agreement: i.agreement, earlier: i.earlier, screens: i.screens, reason: i.reason, status: i.status, answered: !!i.answered, answer: i.answer || '', question: i.question, options: i.options, holds: i.holds };
+    const base = { id: i.id, title: i.title, change: i.change, quotes: i.quotes, agreement: i.agreement, earlier: i.earlier, screens: i.screens, reason: i.reason, status: i.status, answered: !!i.answered, answer: i.answer || '', question: i.question, options: i.options, holds: i.holds, words: i.place && i.place.words, where: (places && places.items[i.id] && places.items[i.id].change === i.change && places.items[i.id]) || null, whereAnswer: i.whereAnswer || '' };
     if (i.status === 'conflict') rows.open.push({ ...base, kind: 'question' });
     else if (i.status !== 'finalized') { const a = audit && audit.left[i.id]; rows.left.push({ ...base, label: NAMES[i.status], ok: a ? a.ok : null, notes: a ? a.notes : [] }); }
-    else if (!r || r.state === 'waiting') rows.open.push({ ...base, kind: run ? 'waiting' : 'ready' });
+    else if (!r || r.state === 'waiting') rows.open.push({ ...base, kind: base.where && base.where.question ? 'where' : run ? 'waiting' : 'ready', ...(base.where && base.where.question ? { question: base.where.question, options: base.where.options } : {}) });
     else if (r.state === 'done' || r.state === 'already') { const a = audit && audit.items[i.id]; rows.built.push({ ...base, state: r.state, commit: r.commit, files: r.files || [], summary: r.summary, repaired: r.repaired, checks: r.checks, ok: r.state === 'already' ? null : a ? a.ok : null, notes: a ? a.notes : [], file: a && a.file, line: a && a.line }); }
-    else rows.open.push({ ...base, kind: r.state, question: r.question || i.question, why: r.why || [], failed: r.failed, tail: r.tail });
+    else rows.open.push({ ...base, kind: r.place ? 'where' : r.state, ...(r.options ? { options: r.options } : {}), question: r.question || i.question, why: r.why || [], failed: r.failed, tail: r.tail });
   }
   return rows;
 }

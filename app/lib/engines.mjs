@@ -35,7 +35,7 @@ function parse(name, value, text) {
 const claude = {
   id: 'claude',
   name: 'Claude Code',
-  models: { sort: 'haiku', check: 'sonnet', build: 'sonnet', audit: 'opus' },
+  models: { sort: 'haiku', check: 'sonnet', locate: 'sonnet', build: 'sonnet', audit: 'opus', recall: 'haiku' },
   signIn: 'Open a terminal, type claude, and sign in with your Claude account.',
   install: 'https://code.claude.com/docs/en/setup',
   file: () => process.env.MEET_TEAMMATE_CLAUDE || find('claude'),
@@ -61,7 +61,7 @@ const claude = {
 const antigravity = {
   id: 'antigravity',
   name: 'Antigravity',
-  models: { sort: '', check: '', build: '', audit: '' }, // empty: whatever the plan offers first
+  models: {}, // empty: whatever the plan offers first
   signIn: 'Open a terminal, type agy, and sign in with your Google account.',
   install: 'https://antigravity.google/docs/cli',
   file: () => process.env.MEET_TEAMMATE_AGY || find('agy'),
@@ -127,6 +127,6 @@ export function choose(list, wish = {}) {
 export function ask(id, step, job, wish = {}) {
   const e = ENGINES[id];
   if (!e) return Promise.reject(new EngineError('missing', 'No AI program is ready. Install and sign in to Claude Code or Antigravity first.'));
-  const model = (wish.models && wish.models[id] && wish.models[id][step]) ?? e.models[step];
+  const model = (wish.models && wish.models[id] && wish.models[id][step]) ?? e.models[step] ?? '';
   return e.ask({ step, timeout: step === 'build' ? 1200000 : 600000, ...job, model });
 }

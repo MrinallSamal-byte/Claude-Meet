@@ -6,6 +6,7 @@ import path from 'node:path';
 import { ask, available, choose, EngineError } from './engines.mjs';
 import { applyAnswers, applySecondLook, gate, plain } from './gate.mjs';
 import * as P from './prompts.mjs';
+import { candidates, confirm, map, readProject } from './places.mjs';
 import { addedLines, changed, closeCopy, git, guard, inspect, openCopy, removedLines, runCheck, tidy } from './project.mjs';
 import { build as buildTimeline, load } from './timeline.mjs';
 
@@ -28,8 +29,10 @@ export class Meeting {
   set names(v) {
     writeJson(this.file('names.json'), v);
     this._tl = null;
-    if (!this.run) for (const f of ['sorted.json', 'answers.json']) fs.rmSync(this.file(f), { force: true }); // who agreed with whom may have changed
+    if (!this.run) for (const f of ['sorted.json', 'answers.json', 'places.json']) fs.rmSync(this.file(f), { force: true }); // who agreed with whom may have changed
   }
+  get places() { return readJson(this.file('places.json')); }
+  set places(v) { writeJson(this.file('places.json'), v); }
   get sorted() { return readJson(this.file('sorted.json')); }
   get answers() { return readJson(this.file('answers.json'), {}); }
   set answers(v) { writeJson(this.file('answers.json'), v); }
@@ -41,7 +44,7 @@ export class Meeting {
     const tl = buildTimeline(raw);
     const m = new Meeting(tl.id);
     const old = readJson(m.file('meeting.json'));
-    if (old && JSON.stringify(old) !== JSON.stringify(raw)) for (const f of ['sorted.json', 'answers.json']) fs.rmSync(m.file(f), { force: true }); // the notes changed: sort again
+    if (old && JSON.stringify(old) !== JSON.stringify(raw)) for (const f of ['sorted.json', 'answers.json', 'places.json']) fs.rmSync(m.file(f), { force: true }); // the notes changed: sort again
     writeJson(m.file('meeting.json'), raw);
     return m;
   }
@@ -87,11 +90,67 @@ export async function sort(m, { say = nothing, signal, use, wish = settings() } 
     const value = { ...result, by: use.sort, secondLook: second, at: new Date().toISOString() };
     writeJson(m.file('sorted.json'), value);
     m.answers = {};
+    fs.rmSync(m.file('places.json'), { force: true });
     return value;
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
 export const plan = (m) => applyAnswers(m.sorted ? m.sorted.items : [], m.answers);
+
+// What the developer in the meeting would do first: find the page, the element and the files
+// for every agreed change. Nothing is edited here.
+export async function locate(m, projectDir, { say = nothing, signal, use, wish = settings(), only } = {}) {
+  const project = await inspect(projectDir);
+  if (!project.ok) throw new EngineError('project', project.why);
+  use = use || (await engines(wish)).use;
+  const items = plan(m).filter((i) => i.status === 'finalized' && (!only || only.includes(i.id)));
+  const old = m.places && m.places.root === project.root && m.places.head === project.head ? m.places : { root: project.root, project: project.name, head: project.head, items: {} };
+  const todo = items.filter((i) => !old.items[i.id] || old.items[i.id].change !== i.change || (i.whereAnswer || '') !== (old.items[i.id].whereAnswer || ''));
+  if (!todo.length) { m.places = old; return old; }
+  const at = path.join(home(), 'work', m.id, 'read');
+  const pics = temp('screens');
+  try {
+    say('Reading the project');
+    await closeCopy(project.root, at);
+    fs.mkdirSync(path.dirname(at), { recursive: true });
+    await git(project.root, ['worktree', 'add', '--force', '--detach', at, project.head]);
+    const site = await readProject(at);
+    const guesses = Object.fromEntries(todo.map((i) => [i.id, candidates(site, i)]));
+    const hints = Object.fromEntries(todo.map((i) => [i.id, { pages: guesses[i.id].pages, places: guesses[i.id].list.slice(0, 5).map((c) => ({ file: c.file, line: c.line, code: c.text, why: c.why.join(', '), also_on: c.shows_on.length > 1 ? c.shows_on.slice(0, 8) : undefined, styles: c.styles.length ? c.styles.map((x) => `${x.file}:${x.line} ${x.text}`) : undefined })) }]));
+    const files = m.pictures(pics);
+    say(`Finding the place for ${todo.length === 1 ? 'one change' : todo.length + ' changes'}`);
+    const answer = await ask(use.build, 'locate', { prompt: P.locatePrompt(todo.map((i) => ({ ...i, change: i.whereAnswer ? `${i.change} (The owner says where: ${i.whereAnswer})` : i.change, pictures: files.filter((f) => i.screens.includes(path.parse(f).name)) })), map(site), hints), schema: P.LOCATE, cwd: at, folders: files.length ? [pics] : [], look: true, signal, about: { items: todo, guesses } }, wish);
+    if ((await changed(at)).length) throw new EngineError('failed', 'The project was changed while only looking for places. That copy was thrown away.');
+    for (const i of todo) old.items[i.id] = { ...judge(site, i, guesses[i.id], (answer.items || []).find((x) => x && x.id === i.id)), change: i.change, whereAnswer: i.whereAnswer };
+    m.places = old;
+    return old;
+  } finally { await closeCopy(project.root, at); fs.rmSync(pics, { recursive: true, force: true }); }
+}
+
+// The AI's place counts only when the code bears it out and the plain search doesn't point
+// clearly somewhere else.
+export function judge(site, item, guess, said) {
+  const out = { pages: guess.pages, places: [], how: '', question: '', options: [], elsewhere: [] };
+  const name = (c) => `${c.file}, line ${c.line}${c.shows_on.length ? ` (${c.shows_on.length > 3 ? c.shows_on.length + ' pages' : c.shows_on.join(', ')})` : ''}`;
+  const ask = (q, options = []) => { if (!out.question) { out.question = q; out.options = options.slice(0, 6); } };
+  if (said) {
+    out.how = oneLine(said.how || '', 400);
+    out.places = (Array.isArray(said.places) ? said.places : []).slice(0, 20).map((p) => confirm(site, p)).filter(Boolean);
+    if (!said.sure) ask(oneLine(said.question || `Where does this belong: ${item.change}`, 400), (Array.isArray(said.options) ? said.options : []).map((o) => oneLine(o, 160)));
+  }
+  if (!out.places.length) ask(guess.list.length ? 'The exact place wasn’t found. Is it one of these?' : 'The place for this wasn’t found in the project. Where is it?', guess.list.slice(0, 5).map(name));
+  const top = guess.list[0];
+  if (out.places.length && guess.sure && top && !item.whereAnswer) {
+    const looks = /\b(colou?r|size|font|spac\w*|padding|margin|bold|bigger|smaller|larger|wid\w*|height|round\w*|align\w*|shadow|background|green|blue|red|dark|light)\b/i.test(item.change);
+    const styling = (f) => /\.(css|scss|sass|less|styl)$|tailwind\.config|theme|tokens|colou?rs?\.\w+$/i.test(f);
+    const same = (p) => p.file === top.file || (looks && styling(p.file)) || top.used.some((u) => u.file === p.file) || top.styles.some((s) => s.file === p.file) || (site.imports.get(top.file) || new Set()).has(p.file) || (site.imports.get(p.file) || new Set()).has(top.file);
+    if (!out.places.some(same)) ask('Two ways of looking found different places. Which one is it?', [name(out.places[0]), name({ ...top })]);
+  }
+  // The same words elsewhere are worth showing, even when the place is clear.
+  out.elsewhere = guess.list.filter((c) => c.why.some((w) => /^shows/.test(w)) && !out.places.some((p) => p.file === c.file && Math.abs(p.line - c.line) < 6)).slice(0, 5).map((c) => ({ file: c.file, line: c.line, text: c.text, shows_on: c.shows_on }));
+  if (item.whereAnswer && out.places.length) { out.question = ''; out.options = []; }
+  return out;
+}
 
 const slug = (v) => plain(v).normalize('NFD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'meeting';
 const oneLine = (v, n) => { const s = String(v).replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s; };
@@ -102,12 +161,13 @@ export async function build(m, projectDir, { say = nothing, signal, use, wish = 
   if (!project.ok) throw new EngineError('project', project.why);
   use = use || (await engines(wish)).use;
   let run = m.run;
-  const items = plan(m).filter((i) => i.status === 'finalized');
-  if (!items.length) throw new EngineError('empty', 'Nothing was finalized, so there’s nothing to build.');
+  if (!plan(m).some((i) => i.status === 'finalized')) throw new EngineError('empty', 'Nothing was finalized, so there’s nothing to build.');
+  const places = await locate(m, project.root, { say, signal, use, wish });
+  const items = plan(m).filter((i) => i.status === 'finalized').map((i) => ({ ...i, where: places.items[i.id] }));
   // Go on where a limit or a stop left off, or add newly answered items to the same branch.
   const tip = run ? await git(project.root, ['rev-parse', '--verify', '--quiet', 'refs/heads/' + run.branch], { soft: true }) : null;
   const resume = run && run.root === project.root && tip.code === 0 && (run.state !== 'built' || run.head === tip.out.trim());
-  if (resume) for (const i of items) { const r = run.items[i.id]; if (r && ['question', 'held', 'broke'].includes(r.state) && (i.answer || '') !== (r.answer || '')) delete run.items[i.id]; }
+  if (resume) for (const i of items) { const r = run.items[i.id]; if (r && ['question', 'held', 'broke'].includes(r.state) && ((i.answer || '') !== (r.answer || '') || (i.whereAnswer || '') !== (r.whereAnswer || ''))) delete run.items[i.id]; }
   if (!resume) {
     const date = (m.timeline.startedAt || new Date().toISOString()).slice(0, 10);
     let branch = `meeting/${date}-${slug(m.timeline.title)}`;
@@ -139,8 +199,9 @@ export async function build(m, projectDir, { say = nothing, signal, use, wish = 
       const done = run.items[item.id];
       if (done && done.state !== 'waiting') continue;
       run.items[item.id] = { state: 'waiting' };
+      if (item.where && item.where.question) { run.items[item.id] = { state: 'question', place: true, question: item.where.question, options: item.where.options, answer: item.answer, whereAnswer: item.whereAnswer }; save(); continue; }
       say(`Change ${n + 1} of ${items.length}: ${item.title}`);
-      run.items[item.id] = { ...(await one(item, project, run, at, m.pictures(pics, item.screens), use.build, { say, signal, wish })), answer: item.answer };
+      run.items[item.id] = { ...(await one(item, project, run, at, m.pictures(pics, item.screens), use.build, { say, signal, wish })), answer: item.answer, whereAnswer: item.whereAnswer };
       save();
     }
     run.state = 'built';
@@ -230,7 +291,8 @@ export async function audit(m, { say = nothing, signal, use, wish = settings() }
   const run = m.run;
   if (!run || run.state !== 'built') throw new EngineError('order', 'Build the changes first.');
   use = use || (await engines(wish)).use;
-  const all = plan(m);
+  const places = m.places;
+  const all = plan(m).map((i) => ({ ...i, where: places && places.items[i.id] }));
   const built = all.filter((i) => run.items[i.id] && run.items[i.id].state === 'done');
   const left = all.filter((i) => ['deferred', 'rejected', 'brainstorm', 'conflict', 'skipped'].includes(i.status) || (i.status === 'finalized' && run.items[i.id] && !['done', 'already'].includes(run.items[i.id].state)));
   const root = run.root;
@@ -248,6 +310,11 @@ export async function audit(m, { say = nothing, signal, use, wish = settings() }
     const current = added.filter((l) => l.text.trim());
     for (const v of item.values) if (!holdsValue(mine, v.value) && !holdsValue(current, v.value)) problems.push(`“${v.value}” isn’t in the changed code.`);
     for (const e of item.earlier) if (e.value && !item.values.some((v) => tight(v.value).includes(tight(e.value))) && tight(e.value).length > 1 && holdsValue(mine, e.value) && !removed.some((r) => tight(r.text).includes(tight(e.value)))) problems.push(`The older version “${e.value}” is in the new code.`);
+    // Right change, wrong place is still wrong.
+    const files = run.items[item.id].files;
+    const spots = item.where ? item.where.places : [];
+    if (spots.length && !spots.some((p) => files.includes(p.file))) problems.push(`It landed in ${files.join(', ')}, not in ${[...new Set(spots.map((p) => p.file))].join(' or ')}.`);
+    for (const e of item.where ? item.where.elsewhere : []) if (!spots.some((p) => p.file === e.file) && files.includes(e.file) && removedLines(d).some((r) => r.file === e.file && r.text.trim().startsWith(e.text.slice(0, 80)))) problems.push(`It also changed the same words in ${e.file}, which nobody asked for.`);
     facts.items[item.id] = problems;
   }
   for (const item of left) {

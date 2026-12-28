@@ -42,6 +42,10 @@ app.whenReady().then(async () => {
     ok('leaving one out', /5 changes agreed, 6 left out/.test(await text()), await text());
     await js(`document.querySelector('details').open=true`); await wait(500);
     await shot('3-answered');
+    await press('Find the places in the code');
+    ok('places are found', await until(/src\/content\.json, line 2/, 20000), await text());
+    await wait(700); await shot('3b-places');
+    ok('says how it will be done', /takes its colour from the --button variable/.test(await text()), await text());
     await press('Build 5 changes');
     await wait(900); await shot('4-building');
     ok('built and checked', await until(/5 built and checked/, 40000), await text());
@@ -50,6 +54,10 @@ app.whenReady().then(async () => {
     ok('every change is marked checked', (t.match(/\nChecked/g) || []).length === 5, t);
     ok('left-out items are confirmed absent', (t.match(/not in the code/g) || []).length === 5, t);
     ok('next step names the branch', /git merge meeting\/2026-12-21/.test(t), t);
+    await press('All meetings'); await wait(400);
+    await js(`(()=>{const i=[...document.querySelectorAll('input')].find(x=>/Ask your/.test(x.getAttribute('aria-label')));i.value='What did we decide about the sourdough price?'})()`);
+    await js(`[...document.querySelectorAll('button')].find(b=>b.textContent==='Ask').click()`); ok('answers a question with quotes', await until(/The sourdough loaf is ₹279[\s\S]*I can live with 279[\s\S]*This replaced/), await text());
+    await shot('7-ask');
     const res = await js(`fetch('/api/report/sample-bakery-weekly',{headers:{'x-teammate':sessionStorage.getItem('key')}}).then(r=>r.text())`);
     fs.writeFileSync(path.join(out, 'review.html'), res);
     ok('the saved review holds quotes and the branch', /Baked before sunrise/.test(res) && /meeting\/2026-12-21/.test(res));

@@ -1,12 +1,12 @@
 // Good behaviour by default. MEET_TEAMMATE_FAKE_CASE changes one thing.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import { topics } from '../../app/samples/recorded.mjs';
+import { spots, topics } from '../../app/samples/recorded.mjs';
 
 const which = process.env.MEET_TEAMMATE_FAKE_CASE || '';
 const swap = (a, b) => (s) => { if (!s.includes(a)) throw new Error('not found: ' + a); return s.replace(a, b); };
 
-export default function scenario({ kind, step, prompt, task, put, n }) {
+export default function scenario({ kind, step, prompt, task, list, put, n }) {
   if (which === 'signin' && step === 'sort') return { error: 'Authentication error · Claude Code isn\'t signed in' };
   if (which === 'garbage' && step === 'sort') return { raw: 'I think the team agreed on many things!' };
   if (which === 'hang' && step === 'sort') return { hang: true };
@@ -14,6 +14,16 @@ export default function scenario({ kind, step, prompt, task, put, n }) {
   if (step === 'check') {
     if (which === 'second-look') return { value: { checks: [{ id: 'D2', verdict: 'wrong', status: 'conflict', line: 'S7', why: 'Ravi did not sound sure about the price.' }, { id: 'D6', verdict: 'wrong', status: 'finalized', line: 'S22', why: 'They agreed.' }], missed: [{ title: 'Phone orders', line: 'S15', why: 'x' }] } };
     return { value: { checks: [], missed: [] } };
+  }
+  if (step === 'locate') {
+    const key = { D1: 'Home page headline', D2: 'Sourdough price', D3: 'Order button colour', D4: 'Opening hours in the footer', D10: 'Delivery distance' };
+    return { value: { items: list.map((i) => {
+      const s = spots[key[i.id]];
+      if (which === 'asks-where' && i.id === 'D3' && !/owner says/.test(i.change)) return { id: i.id, sure: false, places: [], how: '', question: 'Which button, the one at the top or the one in the footer?', options: ['Top', 'Footer'] };
+      if (which === 'invents-place' && i.id === 'D3') return { id: i.id, sure: true, places: [{ file: 'src/Button.tsx', line_text: '<Button color="blue">', what: 'the button' }], how: '', question: '', options: [] };
+      if (which === 'wrong-place' && i.id === 'D1') return { id: i.id, sure: true, places: [{ file: 'src/delivery.mjs', line_text: 'export const FEE = 40;', what: 'the headline' }], how: '', question: '', options: [] };
+      return { id: i.id, sure: true, places: s.places.map(([file, line_text, what]) => ({ file, line_text, what })), how: s.how, question: '', options: [] };
+    }) } };
   }
   if (step === 'build') {
     const t = task.task;
@@ -27,6 +37,7 @@ export default function scenario({ kind, step, prompt, task, put, n }) {
       if (which === 'unclear') { put('src/content.json', swap('Welcome to our bakery', 'half done')); return { value: { status: 'unclear', summary: '', question: 'Which headline, the page title or the big text?' } }; }
       if (which === 'old-version') { put('src/content.json', swap('Welcome to our bakery', 'Fresh bread, baked daily')); return done('Changed the headline to Baked before sunrise.'); }
       if (which === 'extra') { put('src/content.json', swap('Welcome to our bakery', 'Baked before sunrise')); put('src/page.html', swap('<footer>', '<p>Free delivery above 999</p>\n<footer>')); return done('Changed the headline.'); }
+      if (which === 'lands-elsewhere') { put('src/page.html', swap('{{headline}}', 'Baked before sunrise')); return done('Changed the headline.'); }
       put('src/content.json', swap('Welcome to our bakery', 'Baked before sunrise'));
       return done('Changed the headline.');
     }

@@ -20,7 +20,7 @@ export async function play(kind) {
   for await (const d of process.stdin) input += d;
   if (kind === 'agy') { const e = JSON.parse(input.trim()); if (e.event !== 'user') bad('wrong event'); input = e.message.content; }
   const schema = JSON.parse(kind === 'agy' ? fs.readFileSync(opts['--json-schema'], 'utf8') : opts['--json-schema']);
-  const step = schema.properties.topics ? 'sort' : schema.properties.checks ? 'check' : schema.properties.left_out ? 'audit' : /CHECK OUTPUT/.test(input) ? 'repair' : 'build';
+  const step = schema.properties.topics ? 'sort' : schema.properties.checks ? 'check' : schema.properties.left_out ? 'audit' : /CHANGES \w+\n/.test(input) ? 'locate' : schema.properties.found ? 'recall' : /CHECK OUTPUT/.test(input) ? 'repair' : 'build';
   const log = path.join(process.env.MEET_TEAMMATE_FAKE_DIR, 'calls.json');
   const calls = fs.existsSync(log) ? JSON.parse(fs.readFileSync(log, 'utf8')) : [];
   const task = step === 'build' ? JSON.parse(/<<<TASK \w+\n([\s\S]*?)\nTASK \w+>>>/.exec(input)[1]) : null;
@@ -28,7 +28,8 @@ export async function play(kind) {
   fs.writeFileSync(log, JSON.stringify(calls));
   const { default: scenario } = await import(pathToFileURL(process.env.MEET_TEAMMATE_FAKE).href);
   const put = (file, change) => fs.writeFileSync(file, change(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''));
-  const r = await scenario({ kind, step, prompt: input, task, put, n: calls.filter((c) => c.step === step).length, calls });
+  const list = step === 'locate' ? JSON.parse(/<<<CHANGES \w+\n([\s\S]*?)\nCHANGES \w+>>>/.exec(input)[1]) : null;
+  const r = await scenario({ kind, step, prompt: input, task, list, put, n: calls.filter((c) => c.step === step).length, calls });
   if (r.hang) await new Promise((ok) => setTimeout(ok, 60000));
   if (r.raw !== undefined) { process.stdout.write(r.raw); process.exit(r.code || 0); }
   if (kind === 'claude') {
