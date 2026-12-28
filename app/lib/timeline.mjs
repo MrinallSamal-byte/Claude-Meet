@@ -71,7 +71,7 @@ export function build(raw, names = {}) {
     heard: [...new Set(raw.entries.map((e) => (e && ['speech', 'chat'].includes(e.kind) ? str(e.speaker, 80).trim() : '')).filter(Boolean).map((n) => (n === 'You' && self ? self : n)))],
     people: [...new Set(lines.map((l) => l.speaker).filter((s) => s && s !== 'Unknown speaker'))],
     // The teammate itself and other assistants. What they say is never anyone's agreement.
-    ai: [...new Set(lines.map((l) => l.speaker).filter((x) => x && (/\(\s*AI\s*\)/i.test(x) || (Array.isArray(raw.ai) && raw.ai.includes(x)))))],
+    ai: [...new Set(lines.map((l) => l.speaker).filter((x) => x && (/\(\s*AI\s*\)|note[- ]?taker|\bfireflies\b|\botter(?:\.ai|pilot)\b|\bread\.ai\b|\btl;?dv\b|\bfathom\b|\bmeetgeek\b|\bfellow\.app\b|\bnotebot\b/i.test(x) || (Array.isArray(raw.ai) && raw.ai.includes(x)))))],
     unsaid: (Array.isArray(raw.unsaid) ? raw.unsaid : []).slice(0, 30).map((u) => ({ say: str(u && u.say, 600), topic: str(u && u.topic, 80), proof: str(u && u.proof, 400), why: str(u && u.why, 80), at: clock(Number(u && u.t) || 0) })).filter((u) => u.say),
     told: raw.notice && raw.notice.how ? raw.notice.how : null,
     lines,
@@ -85,6 +85,17 @@ export function build(raw, names = {}) {
 export function fromText(text, title) {
   const entries = [];
   let t = 0;
+  // Subtitle files: the time stands on a line of its own before the words.
+  if (/^\uFEFF?WEBVTT|^\s*(?:\d+\s*\n)?\s*\d\d:\d\d[:.,\d]*\s+-->/.test(text)) {
+    const at = (x) => { const m = /(?:(\d+):)?(\d{1,2}):(\d{2})/.exec(x); return `[${m[1] || '0'}:${m[2]}:${m[3]}] `; };
+    text = text.replace(/\r/g, '').split(/\n{2,}/).flatMap((b) => {
+      const all = b.split('\n');
+      const k = all.findIndex((l) => l.includes('-->'));
+      if (k < 0) return [];
+      let who = '';
+      return all.slice(k + 1).map((l) => { const v = /^<v(?:\.[^ >]*)? ([^>]+)>/.exec(l); if (v) who = v[1].trim(); const w = l.replace(/<[^>]*>/g, '').trim(); return w && (v ? at(all[k]) + who + ': ' + w : /^[^:]{1,60}: /.test(w) ? at(all[k]) + w : w); }).filter(Boolean);
+    }).join('\n');
+  }
   for (const line of text.split(/\r?\n/)) {
     const m = /^\s*(?:[-*]\s*)?(?:\[?(?:(\d+):)?(\d{1,2}):(\d{2})\]?\s*)?([^:\[\]]{1,60}?)(\s*\((?:in )?chat\))?\s*:\s+(.+)$/.exec(line);
     if (!m) { if (line.trim() && entries.length) entries[entries.length - 1].text += ' ' + line.trim(); continue; }
@@ -92,7 +103,7 @@ export function fromText(text, title) {
     entries.push({ kind: m[5] ? 'chat' : 'speech', t, speaker: m[4].trim(), text: m[6].trim(), links: m[6].match(/https?:\/\/\S+/g) || [] });
   }
   if (!entries.length) throw new Error('No “Name: words” lines were found in this file.');
-  return { format: 'meet-teammate/1', id: title.replace(/\W+/g, '-'), title, startedAt: '', entries, pictures: {} };
+  return { format: 'meet-teammate/1', id: title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/[^\w-]/g, ''), title, startedAt: '', entries, pictures: {} };
 }
 
 export function load(file) {
@@ -102,7 +113,7 @@ export function load(file) {
   return /\.json$/i.test(file) ? JSON.parse(text) : fromText(text, title);
 }
 
-const NOISE = /^(?:(?:u+m+|u+h+|e+r+|h+m+|m+|a+h+)[\s.,…!?-]*)+$/i;
+const NOISE = /^(?!u+h+[- ]u+h+\b|m+[- ]h?m+\b)(?:(?:u+m+|u+h+|e+r+|h+m+|m+|a+h+)[\s.,…!?-]*)+$/i;
 
 // brief: for the AI. The time stands on a line of its own every two minutes instead of on
 // every line, and sounds that aren't words are left out. The line numbers stay the same.

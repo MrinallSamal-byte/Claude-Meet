@@ -8,7 +8,7 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { cleanEnv, find, run, target } from './proc.mjs';
+import { cleanEnv, find, run, target, watch } from './proc.mjs';
 import { closeCopy, git, openCopy } from './project.mjs';
 import { home, plan } from './work.mjs';
 
@@ -44,7 +44,8 @@ const TYPES = { html: 'text/html', css: 'text/css', js: 'text/javascript', mjs: 
 function serveFiles(root) {
   const base = fs.realpathSync(root);
   const server = http.createServer((req, res) => {
-    let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    let p;
+    try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400); return res.end(); }
     for (const f of [p, p + '.html', p + '/index.html']) {
       const file = path.join(base, f);
       try { if (file.startsWith(base) && fs.realpathSync(file).startsWith(base) && fs.statSync(file).isFile()) { res.writeHead(200, { 'content-type': TYPES[path.extname(file).slice(1)] || 'application/octet-stream' }); return res.end(fs.readFileSync(file)); } } catch {}
@@ -67,7 +68,7 @@ async function start(dir, signal) {
   const port = await freePort();
   const parts = how.cmd.replaceAll('{port}', String(port)).split(/\s+/);
   const at = target(find(parts[0]) || parts[0]);
-  const child = spawn(at.file, [...at.args, ...parts.slice(1)], { cwd: dir, env: cleanEnv({ PORT: String(port), HOST: '127.0.0.1', BROWSER: 'none', NEXT_TELEMETRY_DISABLED: '1' }), stdio: 'ignore', windowsHide: true, detached: process.platform !== 'win32' });
+  const child = watch(spawn(at.file, [...at.args, ...parts.slice(1)], { cwd: dir, env: cleanEnv({ PORT: String(port), HOST: '127.0.0.1', BROWSER: 'none', NEXT_TELEMETRY_DISABLED: '1' }), stdio: 'ignore', windowsHide: true, detached: process.platform !== 'win32' }), true);
   let dead = false;
   child.on('exit', () => { dead = true; });
   child.on('error', () => { dead = true; });
@@ -167,10 +168,12 @@ export async function shoot(m, { say = () => {}, signal } = {}) {
       cam = await camera(signal);
       for (const [n, o] of out.entries()) {
         if (o.error) continue;
-        // A lone page in a file such as src/page.html is the front page once it's built.
-        const p = (await reach(site.port, o.page)) < 400 ? o.page : '/';
-        const code = await reach(site.port, p);
-        if (!code || code >= 400) { o.error = `This page answered with an error (${code || 'none'}).`; continue; }
+        // The page's own address, then its file's name. The front page stands in only when the
+        // project has no other.
+        const names = pages.get(o.page).flatMap((id) => places[id].places.map((x) => x.file)).filter((f) => /\.html?$/i.test(f)).flatMap((f) => { const q = f.split('/'); return q.map((_, k) => '/' + q.slice(k).join('/')); });
+        let p = null;
+        for (const t of [o.page, o.page.replace(/\/$/, '') + '.html', ...names, ...((m.places.routes || 1) < 2 ? ['/'] : [])]) { const c = await reach(site.port, encodeURI(t)); if (c && c < 400) { p = encodeURI(t); break; } }
+        if (!p) { o.error = 'This page couldn’t be opened on its own.'; continue; }
         const file = path.join(dir, `${n + 1}-${side}.png`);
         await cam.take(`http://127.0.0.1:${site.port}${p}`, file).then(() => { o[side] = path.basename(file); }, (e) => { o.error = 'No picture: ' + e.message; });
       }

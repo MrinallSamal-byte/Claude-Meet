@@ -124,7 +124,7 @@
         if (next.text.length > grewFrom && now - last[1] >= 1500) block.marks.push([grewFrom, now]);
         changed.push(block);
       }
-      for (const key of this.blocks.keys()) if (!live.has(key)) this.blocks.delete(key);
+      if (rows.length) for (const key of this.blocks.keys()) if (!live.has(key)) this.blocks.delete(key);
       if (rows.length) this.keys = live;
       return changed;
     }

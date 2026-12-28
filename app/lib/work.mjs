@@ -1,5 +1,6 @@
 // The four steps after a call: sort, answer, build, audit. Each step saves its result, so
 // a closed laptop or a used-up plan limit never loses finished work.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,7 +8,7 @@ import { ask as askEngine, available, choose, EngineError } from './engines.mjs'
 import { applyAnswers, applySecondLook, gate, plain, roots } from './gate.mjs';
 import * as P from './prompts.mjs';
 import { candidates, confirm, map, readProject } from './places.mjs';
-import { addedLines, changed, closeCopy, git, guard, inspect, openCopy, removedLines, runCheck, tidy } from './project.mjs';
+import { addedLines, changed, closeCopy, git, guard, inspect, openCopy, removedLines, runCheck, seal, tidy } from './project.mjs';
 import { build as buildTimeline, load } from './timeline.mjs';
 
 export const home = () => process.env.MEET_TEAMMATE_HOME || path.join(os.homedir(), '.meet-teammate');
@@ -41,6 +42,9 @@ function noteLimit(id, v) { const all = limits(); if (v) all[id] = { ...v, at: D
 
 export const saveSettings = (s) => writeJson(path.join(home(), 'settings.json'), { ...settings(), ...s });
 
+// The same call, with more in its record than before.
+const old = (m, raw) => (readJson(m.file('meeting.json'), {}).startedAt || 1) === (raw && raw.startedAt || 2);
+
 export class Meeting {
   constructor(id) { this.id = id; this.dir = path.join(home(), 'meetings', id); }
   file(name) { return path.join(this.dir, name); }
@@ -63,9 +67,11 @@ export class Meeting {
   static open(file) {
     const raw = load(file);
     const tl = buildTimeline(raw);
-    const m = new Meeting(tl.id);
-    const old = readJson(m.file('meeting.json'));
-    if (old && JSON.stringify(old) !== JSON.stringify(raw)) for (const f of ['sorted.json', 'answers.json', 'places.json']) fs.rmSync(m.file(f), { force: true }); // the notes changed: sort again
+    // Another meeting under the same name, such as next week's "Weekly.txt", is a new one.
+    // What was built stays with the meeting it came from.
+    let m = new Meeting(tl.id);
+    const same = (x) => { const old = readJson(x.file('meeting.json')); return !old || JSON.stringify(old) === JSON.stringify(raw); };
+    if (!same(m)) { const h = crypto.createHash('sha256').update(JSON.stringify(raw)).digest('hex').slice(0, 8); if (/\.json$/i.test(file) && !m.run && old(m, raw)) for (const f of ['sorted.json', 'answers.json', 'places.json']) fs.rmSync(m.file(f), { force: true }); else m = new Meeting(`${tl.id.slice(0, 80)}-${h}`); }
     writeJson(m.file('meeting.json'), raw);
     return m;
   }
@@ -147,6 +153,7 @@ export async function sort(m, { say = nothing, signal, use, wish = settings() } 
       } catch (e) { if (e.kind === 'stopped') throw e; second = e.message; }
     }
     const value = { ...result, by: use.sort, secondLook: second, at: new Date().toISOString() };
+    if (m.run) fs.renameSync(m.file('run.json'), m.file(`run-${Date.now()}.json`)); // it belonged to the older list
     writeJson(m.file('sorted.json'), value);
     m.answers = {};
     fs.rmSync(m.file('places.json'), { force: true });
@@ -158,13 +165,14 @@ export const plan = (m) => applyAnswers(m.sorted ? m.sorted.items : [], m.answer
 
 // What the developer in the meeting would do first: find the page, the element and the files
 // for every agreed change. Nothing is edited here.
-export async function locate(m, projectDir, { say = nothing, signal, use, wish = settings(), only } = {}) {
+export async function locate(m, projectDir, { say = nothing, signal, use, wish = settings(), only, base } = {}) {
   const project = await inspect(projectDir);
+  if (base) project.head = base;
   if (!project.ok) throw new EngineError('project', project.why);
   use = use || (await engines(wish)).use;
   const items = plan(m).filter((i) => i.status === 'finalized' && (!only || only.includes(i.id)));
   const old = m.places && m.places.root === project.root && m.places.head === project.head ? m.places : { root: project.root, project: project.name, head: project.head, items: {} };
-  const todo = items.filter((i) => !old.items[i.id] || old.items[i.id].change !== i.change || (i.whereAnswer || '') !== (old.items[i.id].whereAnswer || ''));
+  const todo = items.filter((i) => !old.items[i.id] || old.items[i.id].change !== i.change || (i.whereAnswer || '') !== (old.items[i.id].whereAnswer || '') || (!!old.items[i.id].question && (i.answer || '') !== (old.items[i.id].answer || '')));
   if (!todo.length) { m.places = old; return old; }
   const at = path.join(home(), 'work', m.id, 'read');
   const pics = temp('screens');
@@ -180,9 +188,10 @@ export async function locate(m, projectDir, { say = nothing, signal, use, wish =
     const hints = Object.fromEntries(todo.map((i) => [i.id, { pages: guesses[i.id].pages, places: guesses[i.id].list.slice(0, 5).map((c) => ({ file: c.file, line: c.line, code: c.text, why: c.why.join(', '), also_on: c.shows_on.length > 1 ? c.shows_on.slice(0, 8) : undefined, styles: c.styles.length ? c.styles.map((x) => `${x.file}:${x.line} ${x.text}`) : undefined })) }]));
     const files = m.pictures(pics);
     say(`Finding the place for ${todo.length === 1 ? 'one change' : todo.length + ' changes'}`);
-    const answer = await ask(m, use.build, 'locate', { prompt: P.locatePrompt(todo.map((i) => ({ ...i, change: i.whereAnswer ? `${i.change} (The owner says where: ${i.whereAnswer})` : i.change, pictures: files.filter((f) => i.screens.includes(path.parse(f).name)) })), map(site), hints, known, plan(m).filter((i) => i.status === 'conflict').map((i) => ({ id: i.id, question: i.question, about: i.title }))), schema: P.LOCATE, cwd: at, folders: files.length ? [pics] : [], look: true, signal, about: { items: todo, guesses } }, wish);
+    const answer = await ask(m, use.build, 'locate', { prompt: P.locatePrompt(todo.map((i) => ({ ...i, change: `${i.change}${i.whereAnswer ? ` (The owner says where: ${i.whereAnswer})` : ''}${i.answer ? ` (The owner decided: ${i.answer})` : ''}`, pictures: files.filter((f) => i.screens.includes(path.parse(f).name)) })), map(site), hints, known, plan(m).filter((i) => i.status === 'conflict').map((i) => ({ id: i.id, question: i.question, about: i.title }))), schema: P.LOCATE, cwd: at, folders: files.length ? [pics] : [], look: true, signal, about: { items: todo, guesses } }, wish);
     if ((await changed(at)).length) throw new EngineError('failed', 'The project was changed while only looking for places. That copy was thrown away.');
-    for (const i of todo) old.items[i.id] = { ...judge(site, i, guesses[i.id], (answer.items || []).find((x) => x && x.id === i.id)), twin: await twin(project, i), change: i.change, whereAnswer: i.whereAnswer };
+    for (const i of todo) old.items[i.id] = { ...judge(site, i, guesses[i.id], (answer.items || []).find((x) => x && x.id === i.id)), twin: await twin(project, i), change: i.change, whereAnswer: i.whereAnswer, answer: i.answer };
+    old.routes = site.routes.length;
     m.places = old;
     return old;
   } finally { await closeCopy(project.root, at); fs.rmSync(pics, { recursive: true, force: true }); }
@@ -209,7 +218,7 @@ async function twin(project, item) {
 // The AI's place counts only when the code bears it out and the plain search doesn't point
 // clearly somewhere else.
 export function judge(site, item, guess, said) {
-  const out = { pages: guess.pages, places: [], how: '', question: '', options: [], suggest: '', suggestWhy: '', after: [], elsewhere: [] };
+  const out = { pages: guess.pages, places: [], how: '', about: 'place', question: '', options: [], suggest: '', suggestWhy: '', after: [], elsewhere: [] };
   const name = (c) => `${c.file}, line ${c.line}${c.shows_on.length ? ` (${c.shows_on.length > 3 ? c.shows_on.length + ' pages' : c.shows_on.join(', ')})` : ''}`;
   const ask = (q, options = []) => { if (!out.question) { out.question = q; out.options = options.slice(0, 6); } };
   if (said) {
@@ -221,6 +230,7 @@ export function judge(site, item, guess, said) {
     if (on.length) { const both = out.pages.filter((p) => on.includes(p)); out.pages = both.length ? both : on.slice(0, 12); }
     const a = said.already && said.already.done ? confirm(site, { file: said.already.file, line_text: said.already.line_text, what: 'already there' }) : null;
     if (a && item.values.every((v) => holdsValue([{ text: a.text }, ...a.around.map((text) => ({ text }))], v.value))) { out.already = { file: a.file, line: a.line, text: a.text }; if (!out.places.length) out.places = [a]; return out; }
+    if (said.about === 'how') out.about = 'how';
     if (!said.sure) ask(oneLine(said.question || `Where does this belong: ${item.change}`, 400), (Array.isArray(said.options) ? said.options : []).map((o) => oneLine(o, 160)));
     if (out.options.includes(oneLine(said.suggest || '', 160))) { out.suggest = oneLine(said.suggest, 160); out.suggestWhy = oneLine(said.suggest_why || '', 240); }
   }
@@ -234,50 +244,61 @@ export function judge(site, item, guess, said) {
   }
   // The same words elsewhere are worth showing, even when the place is clear.
   out.elsewhere = guess.list.filter((c) => c.why.some((w) => /^shows/.test(w)) && !out.places.some((p) => p.file === c.file && Math.abs(p.line - c.line) < 6)).slice(0, 5).map((c) => ({ file: c.file, line: c.line, text: c.text, shows_on: c.shows_on }));
-  if (item.whereAnswer && out.places.length) { out.question = ''; out.options = []; out.suggest = ''; }
+  if ((item.whereAnswer || (item.answer && out.about === 'how')) && out.places.length) { out.question = ''; out.options = []; out.suggest = ''; }
   return out;
 }
 
 const slug = (v) => plain(v).normalize('NFD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'meeting';
 const oneLine = (v, n) => { const s = String(v).replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s; };
 
+// A new folder for every piece of work, so that a program left over from an earlier one
+// can't reach it.
+async function desk(m, root, name) {
+  const base = path.join(home(), 'work', m.id);
+  try { for (const d of fs.readdirSync(base)) if (/^b-/.test(d)) { for (const x of fs.readdirSync(path.join(base, d))) await closeCopy(root, path.join(base, d, x)); fs.rmSync(path.join(base, d), { recursive: true, force: true }); } } catch {}
+  return path.join(base, 'b-' + Date.now().toString(36), name);
+}
 // Builds every finalized item, one commit each. Call it again to go on after a limit.
-export async function build(m, projectDir, { say = nothing, signal, use, wish = settings() } = {}) {
+// fresh: start over on a new branch from this commit, for example after a conflict.
+export async function build(m, projectDir, { say = nothing, signal, use, wish = settings(), fresh = null } = {}) {
   const project = await inspect(projectDir);
   if (!project.ok) throw new EngineError('project', project.why);
+  if (fresh) project.head = fresh;
   use = use || (await engines(wish)).use;
   let run = m.run;
-  if (!plan(m).some((i) => i.status === 'finalized')) throw new EngineError('empty', 'Nothing was finalized, so there’s nothing to build.');
-  const places = await locate(m, project.root, { say, signal, use, wish });
+  const some = run && run.root === project.root && Object.values(run.items).some((i) => i.state === 'done');
+  if (!some && !plan(m).some((i) => i.status === 'finalized')) throw new EngineError('empty', 'Nothing was finalized, so there’s nothing to build.');
+  const places = await locate(m, project.root, { say, signal, use, wish, base: fresh });
   const items = inOrder(plan(m).filter((i) => i.status === 'finalized').map((i) => ({ ...i, where: places.items[i.id] })));
   const open = new Set(plan(m).filter((i) => i.status === 'conflict').map((i) => i.id));
   // Go on where a limit or a stop left off, or add newly answered items to the same branch.
   const tip = run ? await git(project.root, ['rev-parse', '--verify', '--quiet', 'refs/heads/' + run.branch], { soft: true }) : null;
-  const resume = run && run.root === project.root && tip.code === 0 && (run.state !== 'built' || run.head === tip.out.trim());
-  if (resume) for (const i of items) { const r = run.items[i.id]; if (r && ['question', 'held', 'broke', 'held-up'].includes(r.state) && (r.state === 'held-up' || !!i.anyway && r.twice || (i.answer || '') !== (r.answer || '') || (i.whereAnswer || '') !== (r.whereAnswer || ''))) delete run.items[i.id]; }
+  const over = run && run.merged && !run.merged.undone; // that branch has done its work
+  const resume = !fresh && !over && run && run.root === project.root && tip.code === 0 && (run.state !== 'built' || run.head === tip.out.trim());
+  if (resume) for (const i of items) { const r = run.items[i.id]; if (r && ['question', 'held', 'broke', 'held-up'].includes(r.state) && (r.state === 'held-up' || !!i.anyway && (r.twice || r.ask) || !!i.again && i.again !== r.again || (i.answer || '') !== (r.answer || '') || (i.whereAnswer || '') !== (r.whereAnswer || ''))) delete run.items[i.id]; }
   if (!resume) {
     const date = (m.timeline.startedAt || new Date().toISOString()).slice(0, 10);
     let branch = `meeting/${date}-${slug(m.timeline.title)}`;
     for (let n = 2; (await git(project.root, ['rev-parse', '--verify', '--quiet', 'refs/heads/' + branch], { soft: true })).code === 0; n++) branch = branch.replace(/(?:~\d+|-v\d+)?$/, '-v' + n);
-    run = { root: project.root, project: project.name, base: project.head, baseBranch: project.branch, branch, by: use.build, checks: project.checks, before: null, items: {}, state: 'running', startedAt: new Date().toISOString(), folder: { unsaved: await git(project.root, ['status', '--porcelain']) } };
+    const before = over && !fresh ? Object.fromEntries(Object.entries(run.items).filter(([, r]) => ['done', 'already', 'merged'].includes(r.state)).map(([id, r]) => [id, r.state === 'done' ? { ...r, state: 'merged', into: run.merged.into } : r])) : {};
+    run = { root: project.root, project: project.name, sub: project.sub || '', fresh: !!fresh, base: project.head, baseBranch: project.branch, branch, by: use.build, checks: project.checks, before: null, items: before, state: 'running', startedAt: new Date().toISOString(), folder: { unsaved: await git(project.root, ['status', '--porcelain']) } };
   }
   run.state = 'running';
   run.stopped = null;
   run.audit = null;
   run.shots = null;
   m.run = run;
-  const at = path.join(home(), 'work', m.id, project.name);
+  const at = await desk(m, project.root, project.name);
   const pics = temp('screens');
   const save = () => { m.run = run; };
   try {
     say('Making a separate copy of the project');
-    await closeCopy(project.root, at);
-    await openCopy(project.root, at, run.branch, run.base);
+    await openCopy(project.root, at, run.branch, run.base).catch((e) => { throw e.kind ? new EngineError(e.kind, e.message) : e; });
     if (!run.before) {
       run.before = {};
       for (const c of run.checks) {
         say(`Checking the project before any change: ${c.name}`);
-        run.before[c.name] = await runCheck(at, c.cmd, { signal });
+        run.before[c.name] = await runCheck(at, c.cmd, { signal, at: c.dir });
         if (run.before[c.name].why === 'stopped') { run.before = null; throw new EngineError('stopped', 'Stopped.'); }
       }
       await undo(at); // whatever the checks wrote
@@ -287,14 +308,14 @@ export async function build(m, projectDir, { say = nothing, signal, use, wish = 
       const done = run.items[item.id];
       if (done && done.state !== 'waiting') continue;
       run.items[item.id] = { state: 'waiting' };
-      if (item.where && item.where.question) { run.items[item.id] = { state: 'question', place: true, question: item.where.question, options: item.where.options, suggest: item.where.suggest, suggestWhy: item.where.suggestWhy, answer: item.answer, whereAnswer: item.whereAnswer }; save(); continue; }
+      if (item.where && item.where.question) { run.items[item.id] = { state: 'question', place: item.where.about !== 'how', how: item.where.about === 'how', question: item.where.question, options: item.where.options, suggest: item.where.suggest, suggestWhy: item.where.suggestWhy, answer: item.answer, whereAnswer: item.whereAnswer }; save(); continue; }
       // What builds on something still open waits with it, untouched.
-      const on = ((item.where && item.where.after) || []).filter((id) => open.has(id) || (run.items[id] && !['done', 'already', 'waiting'].includes(run.items[id].state)));
+      const on = ((item.where && item.where.after) || []).filter((id) => open.has(id) || (run.items[id] && !['done', 'already', 'merged', 'waiting'].includes(run.items[id].state)));
       if (on.length) { run.items[item.id] = { state: 'held-up', on, answer: item.answer, whereAnswer: item.whereAnswer }; save(); continue; }
       if (item.where && item.where.already) { const a = item.where.already; run.items[item.id] = { state: 'already', summary: `It’s already in the code: ${a.file}, line ${a.line}.`, answer: item.answer, whereAnswer: item.whereAnswer }; save(); continue; }
       if (item.where && item.where.twin && !item.anyway) { const t = item.where.twin; run.items[item.id] = { state: 'question', twice: true, question: `A change like this is already on your branch ${t.branch}${t.file ? ` (${t.file})` : `: “${t.commit}”`}. Build it here too?`, options: ['Build it here too'], answer: item.answer, whereAnswer: item.whereAnswer }; save(); continue; }
       say(`Change ${n + 1} of ${items.length}: ${item.title}`);
-      run.items[item.id] = { ...(await one(m, item, project, run, at, m.pictures(pics, item.screens), use.build, { say, signal, wish })), answer: item.answer, whereAnswer: item.whereAnswer };
+      run.items[item.id] = { ...(await one(m, item, project, run, at, m.pictures(pics, item.screens), use.build, { say, signal, wish })), answer: item.answer, whereAnswer: item.whereAnswer, again: item.again };
       save();
     }
     run.state = 'built';
@@ -336,20 +357,29 @@ async function settle(at) {
 async function one(m, item, project, run, at, pics, engine, { say, signal, wish }) {
   const folders = pics.length ? [path.dirname(pics[0])] : [];
   const head = await git(at, ['rev-parse', 'HEAD']);
+  const sealed = seal(at);
   const go = (prompt) => ask(m, engine, 'build', { prompt, schema: P.BUILT, cwd: at, folders, edit: true, signal, about: item }, wish);
   const moved = async () => (await git(at, ['rev-parse', 'HEAD'])) !== head || (await git(at, ['branch', '--show-current'])) !== run.branch;
+  const away = async () => { if (!sealed()) return true; return moved(); };
   let said = await go(P.buildPrompt(item, project, pics));
-  if (await moved()) { await git(at, ['checkout', '-f', run.branch], { soft: true }); await git(at, ['reset', '--hard', head]); return { state: 'held', why: ['It used Git by itself, so the change was thrown away.'] }; }
+  if (await away()) { await git(at, ['checkout', '-f', run.branch], { soft: true }); await git(at, ['reset', '--hard', head]); return { state: 'held', why: ['It used Git by itself, so the change was thrown away.'] }; }
   let g = await guard(at);
   if (said.status === 'unclear') { await undo(at); return { state: 'question', question: oneLine(said.question || said.summary || 'What exactly should change?', 400), ...ideas(said) }; }
   if (!g.files.length) return said.status === 'already' ? { state: 'already', summary: oneLine(said.summary, 400) } : { state: 'question', question: 'Nothing in the project was changed for this. ' + oneLine(said.summary || '', 300) };
   if (g.why.length) { await undo(at); return { state: 'held', why: g.why, patch: g.diff.slice(0, 200000) }; }
+  const asks = () => g.ask.length > 0 && !item.anyway;
+  const allow = async () => { await undo(at); return { state: 'held', ask: true, why: [`It changed ${g.ask.join(' and ')}, which runs as part of the project’s own tools. Look at it before it runs.`], patch: g.diff.slice(0, 200000) }; };
+  if (asks()) return allow();
 
   const test = async () => {
     const out = {};
     for (const c of run.checks) {
       say(`${item.title}: running ${c.name}`);
-      out[c.name] = await runCheck(at, c.cmd, { signal });
+      const was = run.before[c.name];
+      if (was && was.why === 'time') { out[c.name] = { ok: false, skipped: true, seconds: 0, tail: '' }; continue; } // it never came to an end
+      out[c.name] = await runCheck(at, c.cmd, { signal, at: c.dir });
+      // Some tests fail now and then. One more run before anything is blamed on the change.
+      if (!out[c.name].ok && !out[c.name].why && was && was.ok) { await settle(at); out[c.name] = await runCheck(at, c.cmd, { signal, at: c.dir }); }
       if (out[c.name].why === 'stopped') throw new EngineError('stopped', 'Stopped.');
     }
     return out;
@@ -363,9 +393,11 @@ async function one(m, item, project, run, at, pics, engine, { say, signal, wish 
   if (bad.length) {
     say(`${item.title}: ${bad[0]} failed, trying one repair`);
     said = await go(P.repairPrompt(item, after[bad[0]].tail));
-    if (await moved()) { await git(at, ['checkout', '-f', run.branch], { soft: true }); await git(at, ['reset', '--hard', head]); return { state: 'held', why: ['It used Git by itself, so the change was thrown away.'] }; }
+    if (await away()) { await git(at, ['checkout', '-f', run.branch], { soft: true }); await git(at, ['reset', '--hard', head]); return { state: 'held', why: ['It used Git by itself, so the change was thrown away.'] }; }
     g = await guard(at);
     if (g.why.length) { await undo(at); return { state: 'held', why: g.why, patch: g.diff.slice(0, 200000) }; }
+    if (asks()) return allow();
+    if (said.status === 'unclear' || !g.files.length) { const tail = after[bad[0]].tail; await undo(at); return said.status === 'unclear' && said.question ? { state: 'question', question: oneLine(said.question, 400), ...ideas(said) } : { state: 'broke', failed: bad, tail: tail.slice(-3000), patch: '', checks: {} }; }
     after = await test();
     await settle(at);
     bad = broke(after);
@@ -373,11 +405,13 @@ async function one(m, item, project, run, at, pics, engine, { say, signal, wish 
   }
   const checks = Object.fromEntries(Object.entries(after).map(([k, v]) => [k, { ok: v.ok, seconds: v.seconds, before: run.before[k].ok }]));
   if (bad.length) { const tail = after[bad[0]].tail; await undo(at); return { state: 'broke', failed: bad, tail: tail.slice(-3000), patch: g.diff.slice(0, 200000), checks }; }
+  // Commits travel to where others can read them, so they carry no names and no quotes.
   const first = item.quotes[0] || item.agreement[0];
-  const body = item.adjust ? oneLine(`Adjusted on the review page: ${item.adjust}`, 400) : [item.change !== item.title ? item.change : '', first ? `${item.answered ? 'Talked about' : 'Agreed'} in the meeting at ${first.at}: ${first.speaker}, “${oneLine(first.quote, 160)}”` : '', item.answered ? 'Decided on the review page.' : ''].filter(Boolean).join('\n\n');
+  const day = (m.timeline.startedAt || '').slice(0, 10);
+  const body = item.adjust ? oneLine(`Adjusted afterwards: ${item.adjust}`, 400) : [item.change !== item.title ? item.change : '', item.answer ? oneLine(`Decided afterwards: ${item.answer}`, 400) : '', first ? `Talked about in the meeting${day ? ` on ${day}` : ''}, at ${first.at}.` : ''].filter(Boolean).join('\n\n');
   await git(at, ['commit', '--no-verify', '--quiet', '-m', oneLine((item.adjust ? 'Adjust: ' : '') + item.title, 68), '-m', body]);
   await tidy(at);
-  return { state: 'done', commit: await git(at, ['rev-parse', 'HEAD']), files: g.files.map((f) => f.file), summary: oneLine(said.summary, 400), affects: oneLine(said.affects || '', 300), repaired, checks };
+  return { state: 'done', commit: await git(at, ['rev-parse', 'HEAD']), files: g.files.map((f) => f.file), gone: g.files.filter((f) => f.how === 'D').map((f) => f.file), lines: g.diff.slice(0, 60000), summary: oneLine(said.summary, 400), affects: oneLine(said.affects || '', 300), repaired, checks };
 }
 
 
@@ -387,9 +421,9 @@ async function onBranch(m, fn) {
   const run = m.run;
   if (!run || run.state !== 'built') throw new EngineError('order', 'Build the changes first.');
   const tip = (await git(run.root, ['rev-parse', '--verify', '--quiet', 'refs/heads/' + run.branch], { soft: true })).out.trim();
-  if (tip !== run.head) throw new EngineError('moved', `The branch ${run.branch} was changed outside this app, so this app leaves it alone.`);
-  const at = path.join(home(), 'work', m.id, run.project);
-  try { await closeCopy(run.root, at); await openCopy(run.root, at, run.branch, run.base); return await fn(run, at); } finally { await closeCopy(run.root, at); }
+  if (tip !== run.head) throw new EngineError('moved', `The branch ${run.branch} was changed outside this app.`);
+  const at = await desk(m, run.root, run.project);
+  try { await openCopy(run.root, at, run.branch, run.base).catch((e) => { throw e.kind ? new EngineError(e.kind, e.message) : e; }); return await fn(run, at); } finally { await closeCopy(run.root, at); }
 }
 
 export function keep(m, id, yes = true) {
@@ -407,13 +441,14 @@ export async function takeOut(m, id, { say = nothing, signal } = {}) {
     say(`Taking out: ${item.title}`);
     for (const c of commitsOf(it).reverse()) {
       const r = await git(at, ['revert', '--no-commit', c], { soft: true });
-      if (r.code !== 0) { await git(at, ['revert', '--quit'], { soft: true }); await undo(at); throw new EngineError('tied', 'Another change was made on top of this one, so it can’t be taken out alone. Take the other one out first, or adjust this one.'); }
+      if (r.code !== 0) { await git(at, ['revert', '--quit'], { soft: true }); await undo(at); const later = plan(m).filter((i) => i.id !== id && run.items[i.id] && run.items[i.id].state === 'done' && run.items[i.id].files.some((f) => it.files.includes(f))).map((i) => `“${i.title}”`); throw new EngineError('tied', `${later.length ? later.slice(0, 3).join(' and ') : 'Another change'} was made on top of this one, so it can’t be taken out alone. Undo that first, or adjust this one.`); }
     }
     for (const c of run.checks) {
       if (run.before && !run.before[c.name].ok) continue;
       say(`Running ${c.name} without it`);
-      const r = await runCheck(at, c.cmd, { signal });
+      let r = await runCheck(at, c.cmd, { signal, at: c.dir });
       await settle(at);
+      if (!r.ok && !r.why) { r = await runCheck(at, c.cmd, { signal, at: c.dir }); await settle(at); }
       if (!r.ok) { await undo(at); throw new EngineError(r.why === 'stopped' ? 'stopped' : 'tied', r.why === 'stopped' ? 'Stopped.' : `Without this change ${c.name} fails, because another change needs it. It’s still on the branch.`); }
     }
     await git(at, ['commit', '--no-verify', '--quiet', '--allow-empty', '-m', oneLine('Take out: ' + item.title, 68), '-m', 'Undone on the review page.']);
@@ -470,7 +505,7 @@ export async function adjust(m, id, text, { say = nothing, signal, use, wish = s
       const r = await one(m, item, project, run, at, m.pictures(pics, base.screens), use.build, { say, signal, wish });
       if (r.state !== 'done') throw new EngineError('adjust', r.state === 'broke' ? `That broke ${r.failed.join(' and ')}, so the change stays as it was.` : r.state === 'held' ? `That was held back, so the change stays as it was. ${r.why.join(' ')}` : r.state === 'already' ? 'It already is like that.' : r.question);
       const from = run.head;
-      run.items[id] = { ...it, commit: r.commit, commits: [...commitsOf(it), r.commit], files: [...new Set([...it.files, ...r.files])], summary: r.summary, affects: r.affects || it.affects, adjusts: [...(it.adjusts || []), want], checks: r.checks, kept: false };
+      run.items[id] = { ...it, commit: r.commit, commits: [...commitsOf(it), r.commit], files: [...new Set([...it.files, ...r.files])], summary: r.summary, affects: r.affects || it.affects, lines: `${it.lines || ''}\n${r.lines}`.slice(0, 90000), gone: [...new Set([...(it.gone || []), ...r.gone])], adjusts: [...(it.adjusts || []), want], checks: r.checks, kept: false };
       run.head = r.commit;
       run.shots = null;
       run.adjusted = { id, from };
@@ -478,6 +513,19 @@ export async function adjust(m, id, text, { say = nothing, signal, use, wish = s
     });
   } finally { fs.rmSync(pics, { recursive: true, force: true }); }
   return audit(m, { say, signal, use, wish, only: id });
+}
+
+// Somebody worked on the branch by hand, for example to settle a conflict. It's taken as it
+// is now, and reviewed again.
+export async function adopt(m, o = {}) {
+  const run = m.run;
+  if (!run || run.state !== 'built') throw new EngineError('order', 'Build the changes first.');
+  const tip = (await git(run.root, ['rev-parse', '--verify', '--quiet', 'refs/heads/' + run.branch], { soft: true })).out.trim();
+  if (!tip) throw new EngineError('moved', `The branch ${run.branch} isn’t there any more.`);
+  const more = (await git(run.root, ['rev-list', `${run.head}..${tip}`], { soft: true })).out.split('\n').filter(Boolean);
+  Object.assign(run, { head: tip, checked: null, shots: null, extra: [...(run.extra || []), ...more], byHand: true });
+  m.run = run;
+  return audit(m, o);
 }
 
 const commitsOf = (r) => [...(r.commits || [r.commit])];
@@ -499,7 +547,7 @@ export async function audit(m, { say = nothing, signal, use, wish = settings(), 
   if (!run || run.state !== 'built') throw new EngineError('order', 'Build the changes first.');
   use = use || (await engines(wish)).use;
   const places = m.places;
-  const all = plan(m).map((i) => ({ ...i, where: places && places.items[i.id], adjusts: (run && run.items[i.id] && run.items[i.id].adjusts) || (i.sorted === 'finalized' && i.answer && !i.holds.length ? [i.answer] : undefined) }));
+  const all = plan(m).map((i) => ({ ...i, where: places && places.items[i.id], adjusts: (run && run.items[i.id] && run.items[i.id].adjusts) || (i.answer ? [i.answer] : undefined) }));
   const built = all.filter((i) => run.items[i.id] && run.items[i.id].state === 'done');
   const left = all.filter((i) => ['deferred', 'rejected', 'brainstorm', 'conflict', 'skipped'].includes(i.status) || (i.status === 'finalized' && run.items[i.id] && !['done', 'already'].includes(run.items[i.id].state)));
   const root = run.root;
@@ -514,7 +562,9 @@ export async function audit(m, { say = nothing, signal, use, wish = settings(), 
     const d = (await Promise.all(commitsOf(run.items[item.id]).map((c) => git(root, ['diff', '--no-color', '--no-ext-diff', '--no-renames', c + '^', c])))).join('\n');
     const mine = addedLines(d);
     const problems = [];
-    if (!mine.length && !removedLines(d).length) problems.push('Its commit is empty.');
+    const mineGone = removedLines(d);
+    if (!mine.length && !mineGone.length) problems.push('Its commit is empty.');
+    for (const f of run.items[item.id].gone || []) problems.push(`It deleted the file ${f}.`);
     const current = added.filter((l) => l.text.trim());
     if (!item.adjusts) for (const v of item.values) if (!holdsValue(mine, v.value) && !holdsValue(current, v.value)) problems.push(`“${v.value}” isn’t in the changed code.`);
     for (const e of item.earlier) if (e.value && !item.values.some((v) => tight(v.value).includes(tight(e.value))) && tight(e.value).length > 1 && holdsValue(mine, e.value) && !removed.some((r) => tight(r.text).includes(tight(e.value)))) problems.push(`The older version “${e.value}” is in the new code.`);
@@ -536,7 +586,8 @@ export async function audit(m, { say = nothing, signal, use, wish = settings(), 
   if (commits.some((c) => !known.includes(c) && !(run.extra || []).includes(c))) facts.branch.push('The branch holds a commit that belongs to no decision.');
   if (known.some((c) => !commits.includes(c))) facts.branch.push('A commit for a decision is missing from the branch.');
   const now = await git(root, ['rev-parse', '--verify', '--quiet', 'refs/heads/' + run.baseBranch], { soft: true });
-  if (now.code === 0 && now.out.trim() !== run.base) facts.branch.push(`${run.baseBranch} has moved since the build began. This app doesn’t move it, so someone committed or pulled.`);
+  const ours = run.merged && [run.merged.commit, run.merged.undone && run.merged.undone.commit].includes(now.out.trim());
+  if (now.code === 0 && now.out.trim() !== run.base && !ours && !run.byHand && !run.fresh) facts.branch.push(`${run.baseBranch} has moved since the build began. This app doesn’t move it, so someone committed or pulled.`);
 
   let review = null;
   let reviewError = null;
@@ -555,6 +606,8 @@ export async function audit(m, { say = nothing, signal, use, wish = settings(), 
     } catch (e) { if (e.kind === 'stopped') throw e; reviewError = { kind: e.kind || 'failed', message: e.message }; } finally { await closeCopy(root, at); }
   }
   const said = (list, id) => (review && Array.isArray(review[list]) ? review[list].find((x) => x && x.id === id) : null);
+  const touched = new Set([...added, ...removed].map((l) => l.file));
+  const realGone = (line) => { const v = plain(line); return v.length > 1 && removed.some((l) => plain(l.text).includes(v)); };
   const real = (line) => { const v = plain(line); return v.length > 1 && added.some((l) => plain(l.text).includes(v) || (v.includes(plain(l.text)) && plain(l.text).length > 6)); };
 
   const out = { items: {}, left: {}, extras: [], branch: facts.branch, reviewer: use.audit, builder: run.by, reviewError, at: new Date().toISOString() };
@@ -575,7 +628,7 @@ export async function audit(m, { say = nothing, signal, use, wish = settings(), 
     out.left[item.id] = { ok: !notes.length && !!r, notes: notes.length ? notes : r ? [] : [reviewError ? 'Not reviewed yet.' : 'The reviewer didn’t mention this one.'] };
   }
   if (only) out.extras.push(...run.audit.extras.filter((x) => added.some((l) => l.text.includes(x.line))));
-  for (const x of (review && Array.isArray(review.extras) ? review.extras : []).slice(0, 20)) if (x && real(x.added_line)) out.extras.push({ file: x.file, line: String(x.added_line).trim().slice(0, 300), note: oneLine(x.note, 300) });
+  for (const x of (review && Array.isArray(review.extras) ? review.extras : []).slice(0, 20)) if (x && (real(x.added_line) || realGone(x.added_line) || touched.has(x.file))) out.extras.push({ file: x.file, line: String(x.added_line || '').trim().slice(0, 300), removed: !real(x.added_line) && realGone(x.added_line), note: oneLine(x.note, 300) });
   out.clean = tidyUp(out);
   run.audit = out;
   m.run = run;
