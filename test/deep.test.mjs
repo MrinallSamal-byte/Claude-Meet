@@ -162,7 +162,7 @@ test('a second meeting under the same file name is a new meeting', async () => {
   assert.notEqual(a.id, b.id); assert.equal(W.Meeting.open(f).id, b.id); assert.equal(new W.Meeting(a.id).timeline.lines[0].text, 'One.');
 });
 test('starting again on the latest main after a conflict', async () => {
-  const d = proj(page); const o = online(d); const m = meet([swap('Old', 'New')]); await go(m, d); ok(m);
+  const d = proj(page); const o = online(d); const m = meet([swap('Old', 'New', { places: [['index.html', 'Old']] })]); await go(m, d); ok(m);
   o.push('index.html', page['index.html'].replace('<h1>Old', '<h1 class="big">Old'));
   assert.match(await why(G.merge(m)), /^conflict/);
   const tip = await G.latest(m); await W.build(m, d, { use, fresh: tip }); await W.audit(m, { use }); ok(m); await G.merge(m);

@@ -17,6 +17,9 @@ const TURN = /\b(clash\w*|is that right|misspoke|correction)\b/iu;
 const OTHER = /\b(make it|rather|what about|how about|sorry|zyada|kar do|should be|instead)\b/iu; // only with a value nobody had before
 const PLAIN_NO = /\b(?:please don'?t|let'?s not|never ?mind|i'?m against|scratch|cancel)\b/i;
 const TAKEBACK = /^\W*(?:(?:hmm+|oh|ah|uh|um|okay|ok)\W+)*(?:no|nope|wait|sorry|actually|ruko|nahi|scratch that)\b|^\W*(?:रुको|नहीं)/iu;
+// Most lines hold no word that could turn anything around. Looked at once per line.
+const seen = new WeakMap();
+const turns = (l) => { if (!seen.has(l)) { const x = l.text.replace(/[’‘]/g, "'"); seen.set(l, [AGAINST, DOUBT, LATER, TURN, OTHER, TAKEBACK].some((r) => r.test(x))); } return seen.get(l); };
 const COLOURS = /\b(?:red|blue|green|navy|orange|yellow|black|white|grey|gray|pink|purple|brown|teal|gold|silver|beige)\b|#[0-9a-f]{3,8}\b|\b\d[\d.,:]*\b|[“"][^”"]{2,}[”"]/giu;
 const DECIDED = /\b(let'?s go with|go with|final(?:ised|ized|ise|ize)?|agreed|approved|confirmed|locked|decided|ship it|done deal|pakka|tay|final hai)\b|पक्का|तय/iu;
 const ORDERS = [
@@ -182,6 +185,7 @@ export function gate(tl, answer, opts = {}) {
       const place = spoken.indexOf(final);
       for (const [k, l] of spoken.entries()) {
         if (robot(l.speaker) || dealt.has(l.id)) continue;
+        if (!turns(l)) continue;
         const x = calm(l.text);
         // Taken back a moment later, without naming the thing again.
         if (k > place && k <= place + 3 && l.t - final.t < 45000 && TAKEBACK.test(x) && (l.speaker === final.speaker || l.text.split(/\s+/).length <= 6 || isNew(l.text)) && !signs.some((a) => a.t > l.t && a.speaker === l.speaker)) { hold('This was taken back or corrected right after.', l); break; }

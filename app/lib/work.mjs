@@ -190,7 +190,7 @@ export async function locate(m, projectDir, { say = nothing, signal, use, wish =
     say(`Finding the place for ${todo.length === 1 ? 'one change' : todo.length + ' changes'}`);
     const answer = await ask(m, use.build, 'locate', { prompt: P.locatePrompt(todo.map((i) => ({ ...i, change: `${i.change}${i.whereAnswer ? ` (The owner says where: ${i.whereAnswer})` : ''}${i.answer ? ` (The owner decided: ${i.answer})` : ''}`, pictures: files.filter((f) => i.screens.includes(path.parse(f).name)) })), map(site), hints, known, plan(m).filter((i) => i.status === 'conflict').map((i) => ({ id: i.id, question: i.question, about: i.title }))), schema: P.LOCATE, cwd: at, folders: files.length ? [pics] : [], look: true, signal, about: { items: todo, guesses } }, wish);
     if ((await changed(at)).length) throw new EngineError('failed', 'The project was changed while only looking for places. That copy was thrown away.');
-    for (const i of todo) old.items[i.id] = { ...judge(site, i, guesses[i.id], (answer.items || []).find((x) => x && x.id === i.id)), twin: await twin(project, i), change: i.change, whereAnswer: i.whereAnswer, answer: i.answer };
+    for (const i of todo) old.items[i.id] = { ...judge(site, i, guesses[i.id], (answer.items || []).find((x) => x && x.id === i.id)), twin: await twin(project, i, m.run ? [m.run.branch, ...(m.run.past || [])] : []), change: i.change, whereAnswer: i.whereAnswer, answer: i.answer };
     old.routes = site.routes.length;
     m.places = old;
     return old;
@@ -198,8 +198,8 @@ export async function locate(m, projectDir, { say = nothing, signal, use, wish =
 }
 
 // Someone may have made the same change on another branch of this project already.
-async function twin(project, item) {
-  const list = (await git(project.root, ['for-each-ref', '--no-merged', project.head, '--sort=-committerdate', '--count=20', '--format=%(refname:short)', 'refs/heads'], { soft: true })).out.split('\n').filter(Boolean);
+async function twin(project, item, mine_) {
+  const list = (await git(project.root, ['for-each-ref', '--no-merged', project.head, '--sort=-committerdate', '--count=20', '--format=%(refname:short)', 'refs/heads'], { soft: true })).out.split('\n').filter((b) => b && !mine_.includes(b));
   const values = item.values.map((v) => v.value).filter((v) => tight(v).length > 2);
   const mine = roots(item.title);
   for (const branch of list) {
@@ -283,7 +283,7 @@ export async function build(m, projectDir, { say = nothing, signal, use, wish = 
     let branch = `meeting${taken ? '-' : '/'}${date}-${slug(m.timeline.title)}`;
     for (let n = 2; (await git(project.root, ['rev-parse', '--verify', '--quiet', 'refs/heads/' + branch], { soft: true })).code === 0; n++) branch = branch.replace(/(?:~\d+|-v\d+)?$/, '-v' + n);
     const before = over && !fresh ? Object.fromEntries(Object.entries(run.items).filter(([, r]) => ['done', 'already', 'merged'].includes(r.state)).map(([id, r]) => [id, r.state === 'done' ? { ...r, state: 'merged', into: run.merged.into } : r])) : {};
-    run = { root: project.root, project: project.name, sub: project.sub || '', fresh: !!fresh, base: project.head, baseBranch: project.branch, branch, by: use.build, checks: project.checks, before: null, items: before, state: 'running', startedAt: new Date().toISOString(), folder: { unsaved: await git(project.root, ['status', '--porcelain']) } };
+    run = { past: run ? [run.branch, ...(run.past || [])].slice(0, 20) : [], root: project.root, project: project.name, sub: project.sub || '', fresh: !!fresh, base: project.head, baseBranch: project.branch, branch, by: use.build, checks: project.checks, before: null, items: before, state: 'running', startedAt: new Date().toISOString(), folder: { unsaved: await git(project.root, ['status', '--porcelain']) } };
   }
   run.state = 'running';
   run.stopped = null;

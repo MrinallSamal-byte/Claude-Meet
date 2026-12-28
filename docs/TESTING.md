@@ -25,7 +25,7 @@ This is one run on short, invented meetings. Expect more questions, and now and 
 | --- | --- |
 | Capture | Captions that are rewritten, merged or lost, reloads, dropped lines, two windows, leaving a person out, “pause notes” in several wordings, a four-hour call |
 | Sorting | 39 more hard meetings, read once by a careful reader and once by one that claims everything was agreed. Late changes of mind in 21 wordings, friendly mentions in 15 |
-| Finding the place | 29 requests in small sites of eight kinds: 28 right, 1 asked, 0 wrong |
+| Finding the place | 29 requests in two small sites built in different ways: 28 right, 1 asked, 0 wrong |
 | Building | Broken tests, tests that fail now and then, planted extras, files that run as tools, projects in several parts, a limit in the middle, answers given later |
 | Merging | Conflicts, protected branches, lost connections, somebody pushing at the same moment, undone and merged again, unsaved work, a rebase in progress |
 | In the call | When it raises its hand, speaks, waits and stops, in English and Hindi. Who is being spoken to, in more than 130 sentences |
