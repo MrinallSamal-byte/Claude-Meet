@@ -216,6 +216,9 @@ export function judge(site, item, guess, said) {
     out.how = oneLine(said.how || '', 400);
     out.after = [...new Set((Array.isArray(said.after) ? said.after : []).filter((x) => /^D\d+$/.test(x) && x !== item.id))].slice(0, 10);
     out.places = (Array.isArray(said.places) ? said.places : []).slice(0, 20).map((p) => confirm(site, p)).filter(Boolean);
+    // The page the change is on is where the found line shows, not where the search first looked.
+    const on = [...new Set(out.places.flatMap((p) => p.shows_on))];
+    if (on.length) { const both = out.pages.filter((p) => on.includes(p)); out.pages = both.length ? both : on.slice(0, 12); }
     const a = said.already && said.already.done ? confirm(site, { file: said.already.file, line_text: said.already.line_text, what: 'already there' }) : null;
     if (a && item.values.every((v) => holdsValue([{ text: a.text }, ...a.around.map((text) => ({ text }))], v.value))) { out.already = { file: a.file, line: a.line, text: a.text }; if (!out.places.length) out.places = [a]; return out; }
     if (!said.sure) ask(oneLine(said.question || `Where does this belong: ${item.change}`, 400), (Array.isArray(said.options) ? said.options : []).map((o) => oneLine(o, 160)));

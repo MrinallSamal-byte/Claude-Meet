@@ -1,10 +1,12 @@
 // What the fixed rules do with a careful AI and with a careless one. No AI runs here: both
 // kinds of answer are made from the notes in app/samples/meetings.mjs.
 import assert from 'node:assert';
+import fs from 'node:fs';
 import test from 'node:test';
 import meetings from '../app/samples/meetings.mjs';
 import { applySecondLook, gate } from '../app/lib/gate.mjs';
 import { judge } from '../app/lib/score.mjs';
+import { checkPrompt } from '../app/lib/prompts.mjs';
 import { build, fromText, story } from '../app/lib/timeline.mjs';
 
 const tlOf = (m) => build(fromText(m.text, m.name));
@@ -36,6 +38,26 @@ test('most of what a careless answer would build by mistake is stopped', (t) => 
   const traps = meetings.flatMap((m) => m.topics).filter((x) => x.trap).length;
   t.diagnostic(`${traps} traps, ${n.wrong} got through`); notes.forEach((x) => t.diagnostic(x));
   assert.ok(n.wrong <= traps * 0.35, notes.join('\n'));
+});
+
+// What a real AI answered to the app's own questions about these meetings, blind, on Dec 28, 2026.
+test('the recorded answers of a real AI come out right', async (t) => {
+  const real = JSON.parse(fs.readFileSync(new URL('./answers.json', import.meta.url), 'utf8'));
+  const n = { right: 0, careful: 0, wrong: 0 }; const notes = [];
+  for (const m of meetings) { const tl = tlOf(m); const items = applySecondLook(gate(tl, real[m.name].sort), tl, real[m.name].check).items; for (const r of judge(m, items)) { n[r.result]++; if (r.result !== 'right') notes.push(`${r.result}: ${m.name}: ${r.t.key} -> ${r.got}`); } }
+  t.diagnostic(JSON.stringify(n)); notes.forEach((x) => t.diagnostic(x));
+  assert.equal(n.wrong, 0); assert.ok(n.careful <= 1, notes.join('\n'));
+});
+test('with nothing sorted, the second reader still sees the whole meeting', () => {
+  const p = checkPrompt(build(fromText('[00:01] A: The logo moves to the left.\n[00:05] B: Fine, left it is.', 'x')), []);
+  assert.match(p, /logo moves to the left/); assert.match(p, /left it is/); assert.doesNotMatch(p, /were cut/);
+});
+test('“fax now, WhatsApp later” puts off only the other one', () => {
+  const tl = build(fromText('[00:10] A: Drop the fax field and add a WhatsApp field.\n[00:18] B: Dropping fax, yes.\n[00:27] A: Right. So only fax for now, and WhatsApp later.\n[00:33] B: Good.', 'x'));
+  const f = { title: 'Fax field in the form', status: 'finalized', change: 'Remove the fax field.', values: [], final_line: 'S1', agreement: [{ line: 'S2', quote: 'Dropping fax, yes.' }, { line: 'S3', quote: 'So only fax for now, and WhatsApp later.', how: 'recap' }], doubts: [], quotes: [{ line: 'S1', quote: 'Drop the fax field' }], earlier: [] };
+  const w = { ...f, title: 'WhatsApp field in the form', status: 'deferred', change: 'Add a WhatsApp field.', agreement: [] };
+  assert.deepEqual(gate(tl, { topics: [f, w] }).items.map((i) => i.status), ['finalized', 'deferred']);
+  assert.equal(gate(tl, { topics: [{ ...w, status: 'finalized', agreement: f.agreement }, { ...f, status: 'deferred' }] }).items[0].status, 'conflict');
 });
 
 const say = (text) => build(fromText(text, 'x'));

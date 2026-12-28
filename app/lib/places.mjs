@@ -15,7 +15,8 @@ const LOCK = /(package-lock|composer)\.json$|tsconfig.*\.json$|(^|\/)package\.js
 
 export async function readProject(root) {
   // Notes for people are not the site, unless Markdown is what the pages are made of.
-  const names = (await git(root, ['ls-files', '-z'])).split('\0').filter((f) => f && !SKIP.test(f) && !/(^|\/)\.[^/]+\//.test(f) && (!/\.mdx?$/i.test(f) || /(^|\/)(app|pages|content|posts|blog|src\/pages)\/.*\.mdx$|(^|\/)(content|posts|_posts)\//i.test(f)) && (CODE.test(f) || TEXT.test(f) || STYLE.test(f)) && !LOCK.test(f));
+  const all = (await git(root, ['ls-files', '-z'])).split('\0').filter(Boolean);
+  const names = all.filter((f) => f && !SKIP.test(f) && !/(^|\/)\.[^/]+\//.test(f) && (!/\.mdx?$/i.test(f) || /(^|\/)(app|pages|content|posts|blog|src\/pages)\/.*\.mdx$|(^|\/)(content|posts|_posts)\//i.test(f)) && (CODE.test(f) || TEXT.test(f) || STYLE.test(f)) && !LOCK.test(f));
   const files = new Map();
   let total = 0;
   for (const f of names.slice(0, 6000)) {
@@ -25,7 +26,7 @@ export async function readProject(root) {
     if (total > 40e6) break;
     files.set(f, { name: f, text: s, lines: s.split('\n'), test: TEST.test(f), kind: STYLE.test(f) ? 'style' : TEXT.test(f) ? 'text' : 'code' });
   }
-  const project = { root, files };
+  const project = { root, files, all: new Set(all) };
   project.alias = aliases(root, files);
   project.imports = new Map([...files.values()].filter((f) => f.kind === 'code').map((f) => [f.name, importsOf(f, project)]));
   project.routes = routes(project);
@@ -256,9 +257,14 @@ export function map(project, max = 9000) {
 }
 
 // Checks a place the AI named: the file is in the project and the line is really in it.
+// A file the search leaves out, such as a database script. The project has to hold it.
+function other(project, name) {
+  if (!project.all || !project.all.has(name) || /(^|\/)\.env/.test(name)) return null;
+  try { const at = path.join(project.root, name); const st = fs.lstatSync(at); if (!st.isFile() || st.size > 400000) return null; return { name, lines: fs.readFileSync(at, 'utf8').split('\n') }; } catch { return null; }
+}
 export function confirm(project, p) {
   const name = String((p && p.file) || '').replace(/\\/g, '/').replace(/^\.\//, '');
-  const file = project.files.get(name) || [...project.files.values()].find((f) => name.endsWith('/' + f.name));
+  const file = project.files.get(name) || [...project.files.values()].find((f) => name.endsWith('/' + f.name)) || other(project, name);
   if (!file) return null;
   const want = plain(p.line_text);
   if (!want) return null;

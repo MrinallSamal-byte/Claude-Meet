@@ -25,6 +25,9 @@ export const words = (v) => [...new Set(plain(v).split(/[\s/]+/).map((w) => w.re
 // "delivery" should meet "deliveries", "price" should meet "pricing".
 const stem = (w) => (/\d|^#/.test(w) ? w : w.replace(/(ies|ing|ed|es|s|y|e)$/, ''));
 
+// Every telling word, also the short ones.
+const SMALL = new Set('in on of to is it at by or an as be so we do no yes'.split(' '));
+const short = (v) => [...new Set(plain(v).split(/[^\p{L}\p{N}\p{M}]+/u).filter((w) => w.length > 1 && !SMALL.has(w) && !['and', 'the', 'for', 'with', 'that', 'this', 'from'].includes(w)).map(stem))];
 export const roots = (v) => words(v).map(stem);
 export const matters = (text) => DECIDED.test(text) || DOUBT.test(text) || LATER.test(text) || AGAINST.test(text);
 export const orders = (text) => ORDERS.filter(([re]) => re.test(text)).map(([, why]) => why);
@@ -127,7 +130,9 @@ export function gate(tl, answer, opts = {}) {
       const clauses = (text) => text.split(/[,.;!?।]+|\b(?:but|and|aur|lekin)\b/i);
       const own = [final, ...signs.map((a) => tl.byId[a.line])];
       const settledAfter = (l) => signs.some((a) => a.t > l.t && a.how !== undefined && about(tl.byId[a.line].text) && !LATER.test(tl.byId[a.line].text));
-      const put = own.find((l) => clauses(l.text).some((c) => LATER.test(c) && (about(c) || clauses(l.text).filter((x) => x.trim()).length <= 3)));
+      // "Fax now, and WhatsApp later" puts off the other one.
+      const other = (c) => !about(c) && arr(answer && answer.topics).some((i) => i && i.title !== item.title && short(i.title).some((w) => !short(item.title).includes(w) && short(c).includes(w)));
+      const put = own.find((l) => clauses(l.text).some((c) => LATER.test(c) && !other(c) && (about(c) || clauses(l.text).filter((x) => x.trim()).length <= 3)));
       if (put && !settledAfter(put)) hold('The words themselves put it off.', put);
       if (DREAM.test(final.text)) hold('It was said as an idea for some day.', final);
       const laugh = tl.lines.slice(at, at + 5).find((l) => l.text && JOKE.test(l.text));
@@ -166,6 +171,8 @@ export function gate(tl, answer, opts = {}) {
     const y = words(b.title).map(stem);
     const same = x.filter((w) => y.includes(w)).length;
     if (!same || same < Math.min(x.length, y.length) || Math.min(x.length, y.length) < 2) continue;
+    // Each has a word of its own ("fax field", "WhatsApp field"): two things, not one.
+    if ([[a, b], [b, a]].every(([p, q]) => short(p.title).some((w) => !short(q.title).includes(w)))) continue;
     a.holds.push({ why: b.status === 'finalized' ? `“${b.title}” looks like the same topic. Which one holds?` : `“${b.title}” looks like the same topic, and it was sorted as ${b.status}.`, line: null, quote: null, speaker: null, at: null });
   }
 

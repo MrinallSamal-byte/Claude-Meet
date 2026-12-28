@@ -8,7 +8,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import cases from './places.cases.mjs';
 
-const { candidates, readProject } = await import('../app/lib/places.mjs');
+const { candidates, confirm, readProject } = await import('../app/lib/places.mjs');
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-places-'));
 test.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
@@ -28,4 +28,11 @@ test('points at the right file, or says it isn’t sure, and is never surely wro
   }
   t.diagnostic(`${cases.length} cases, ${n.right} right, ${n.unsure} unsure, ${n.wrong.length} wrong`);
   assert.deepEqual(n.wrong, []); assert.ok(n.right >= cases.length - 1);
+});
+test('a database script the search leaves out still counts, when the project really holds it', async () => {
+  const dir = path.join(root, 'db'); fs.mkdirSync(path.join(dir, 'migrations'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'migrations/001.sql'), 'create table notes (\n  body varchar(500)\n);\n'); fs.writeFileSync(path.join(dir, '.env'), 'KEY=1\n');
+  execFileSync('git', ['init', '-q'], { cwd: dir }); execFileSync('git', ['add', '-A'], { cwd: dir }); const site = await readProject(dir);
+  assert.equal(confirm(site, { file: 'migrations/001.sql', line_text: 'body varchar(500)' }).line, 2);
+  assert.equal(confirm(site, { file: 'migrations/001.sql', line_text: 'body text' }), null); assert.equal(confirm(site, { file: '.env', line_text: 'KEY=1' }), null); assert.equal(confirm(site, { file: '../outside.txt', line_text: 'x' }), null);
 });
