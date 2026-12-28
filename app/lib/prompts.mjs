@@ -25,7 +25,7 @@ export const TOPICS = obj({
     quotes: list(quote),
     screens: list(s({ description: 'picture ids such as P2 that show what was meant' })),
     question: s({ description: 'conflict: the one question a person must answer. Otherwise empty.' }),
-    options: list(s({ description: 'conflict: the options people named' })),
+    options: list(s({ description: 'conflict: the options people named, each a short action such as "Keep 5 km" or "No popup", never a bare yes' })),
     reason: s({ description: 'why this status, in one sentence' }),
   })),
 });

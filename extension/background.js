@@ -16,7 +16,11 @@ const range = (id) => IDBKeyRange.bound([id, ''], [id, '\uffff']);
 
 const does = {
   begin: async ({ meeting }) => done((await store('meetings', 'readwrite')).put(meeting)),
-  put: async ({ id, entry }) => done((await store('entries', 'readwrite')).put({ meeting: id, ...entry })),
+  put: async ({ id, entry }) => {
+    // A chat message read again after a reload keeps the time it was first seen.
+    if (entry.kind === 'chat' && (await done((await store('entries')).get([id, entry.id])))) return;
+    await done((await store('entries', 'readwrite')).put({ meeting: id, ...entry }));
+  },
   picture: async ({ id, name, picture }) => done((await store('pictures', 'readwrite')).put({ meeting: id, id: name, ...picture })),
   told: async ({ id, t }) => {
     const m = await done((await store('meetings')).get(id));

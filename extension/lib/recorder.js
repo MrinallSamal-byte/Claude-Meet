@@ -20,12 +20,14 @@
       this.reset();
     }
 
-    reset() {
+    // part tells apart the pieces of a call whose tab was reloaded.
+    reset(part) {
+      this.part = part || '';
       this.id = null;
       this.counts = { speech: 0, chat: 0, screens: 0 };
       this.seen = { captions: false, lastSpeech: 0, chat: false, screen: false };
-      this.tracker = new CaptionTracker();
-      this.watcher = new MT.screens.ScreenWatcher();
+      this.tracker = new CaptionTracker(this.part);
+      this.watcher = new MT.screens.ScreenWatcher({ prefix: this.part });
       this.chatIds = new Set();
       this.names = new Set();
       this.known = new Set();
@@ -49,9 +51,42 @@
       this.known = this.page.people();
       this.lastTold = this.t0;
       await this.store.begin({ id: this.id, title, code, startedAt: new Date(this.t0).toISOString(), selfName: this.selfName, notice: { ...told, at: 0, repeats: [] } });
+      this.run();
+    }
+
+    run() {
       this.state = 'on';
+      this.remember();
+      this.timers.forEach(clearInterval);
       this.timers = [setInterval(() => this.readWords(), 500), setInterval(() => this.readScreen(), 1000), setInterval(() => this.lateComers(), 5000)];
       this.readWords();
+      this.onChange();
+    }
+
+    // What a reloaded tab needs to go on with the same meeting.
+    remember() {
+      if (!this.store.active) return;
+      this.store.active(this.state === 'idle' ? null : { id: this.id, code: this.page.meeting().code, t0: this.t0, told: this.told, selfName: this.selfName, omit: [...this.omit], names: [...this.names], state: this.state, parts: this.parts || 1, at: this.now() });
+    }
+
+    // People were already told, so the notes carry on by themselves after a reload.
+    async goOn(was) {
+      this.parts = (was.parts || 1) + 1;
+      this.reset('r' + this.parts + '-');
+      Object.assign(this, { id: was.id, t0: was.t0, told: was.told, selfName: was.selfName });
+      this.omit = new Set(was.omit);
+      this.names = new Set(was.names);
+      this.known = this.page.people();
+      this.lastTold = this.now();
+      this.store.put(this.id, { id: 'e' + this.t(), kind: 'event', t: this.t(), text: 'The Meet tab was reloaded' });
+      if (was.state === 'paused') {
+        this.state = 'paused';
+        this.remember();
+      } else {
+        this.message = 'The notes carried on after the reload.';
+        setTimeout(() => { if (/carried on/.test(this.message)) this.message = ''; }, 15000);
+        this.run();
+      }
       this.onChange();
     }
 
@@ -146,6 +181,7 @@
     pause(by) {
       if (this.state !== 'on') return;
       this.state = 'paused';
+      this.remember();
       this.message = by ? `${by} asked to pause the notes.` : '';
       this.store.put(this.id, { id: 'e' + this.t(), kind: 'event', t: this.t(), text: by ? 'Notes paused by request in the chat' : 'Notes paused' });
       this.onChange();
@@ -154,12 +190,12 @@
     async resume(text) {
       if (this.state !== 'paused') return;
       // Words said during the pause stay out, even if Meet still shows them.
-      this.tracker = Object.assign(new CaptionTracker(), { count: this.tracker.count });
+      this.tracker = Object.assign(new CaptionTracker(this.part), { count: this.tracker.count });
       this.tracker.skip(this.page.captions().rows);
       for (const m of this.page.chat(this.now()).messages) this.chatIds.add(m.id);
       this.watcher.clear();
       this.message = '';
-      this.state = 'on';
+      this.run();
       this.store.put(this.id, { id: 'e' + this.t(), kind: 'event', t: this.t(), text: 'Notes on again' });
       this.onChange();
       if (text && this.told.how === 'chat') await this.page.sendChat(text);
@@ -168,20 +204,25 @@
     leaveOut(name) {
       this.omit.add(name);
       this.names.delete(name);
+      this.remember();
       this.store.forget(this.id, name);
       this.onChange();
     }
 
     async finish() {
-      if (this.state === 'idle') return null;
+      if (this.state === 'idle' || this.closing) return null;
+      this.closing = true;
       if (this.state === 'on') {
         await this.page.openChat();
         this.readWords(true);
       }
       this.timers.forEach(clearInterval);
       this.state = 'idle';
+      this.remember();
       const id = this.id;
       await this.store.end(id, { endedAt: new Date(this.now()).toISOString(), people: [...this.names], leftOut: this.omit.size });
+      this.closing = false;
+      this.parts = 1;
       this.onChange();
       return id;
     }

@@ -111,7 +111,7 @@ function openRow(m, i) {
   return el('div', { className: 'row' }, el('div', { className: 'top' }, el('b', { textContent: i.title }), i.kind === 'waiting' && text('span', 'tag', 'Not built yet')),
     el('p', { textContent: head }), holds(i),
     i.kind === 'broke' && i.tail && el('details', {}, el('summary', { textContent: 'What failed' }), el('div', { className: 'code' }, el('code', { textContent: i.tail.slice(-1500), style: 'white-space:pre-wrap' }))),
-    i.kind !== 'waiting' && el('div', { className: 'opts' }, i.options.map((o) => el('button', { textContent: o, 'aria-pressed': String(!!a && a.text === o), onclick: answer(m, i, { do: 'build', text: o }) })), !i.options.length && i.change && el('button', { textContent: i.kind === 'question' ? 'Build it' : 'Try again', 'aria-pressed': 'false', onclick: answer(m, i, { do: 'build', text: i.change }) }), el('button', { textContent: 'Leave it out', onclick: answer(m, i, { do: 'skip' }) })),
+    i.kind !== 'waiting' && el('div', { className: 'opts' }, i.options.map((o) => el('button', { textContent: o, 'aria-pressed': String(!!a && a.text === o), onclick: answer(m, i, /^(no|nope|none|don.?t|do not|leave|skip)\b/i.test(o) ? { do: 'skip' } : { do: 'build', text: o }) })), !i.options.length && i.change && el('button', { textContent: i.kind === 'question' ? 'Build it' : 'Try again', 'aria-pressed': 'false', onclick: answer(m, i, { do: 'build', text: i.change }) }), el('button', { textContent: 'Leave it out', onclick: answer(m, i, { do: 'skip' }) })),
     i.kind !== 'waiting' && el('div', { style: 'margin-top:10px' }, field), why(m, i));
 }
 
@@ -161,7 +161,7 @@ async function meeting() {
   const ask = r ? r.open.filter((i) => i.kind !== 'ready' && i.kind !== 'waiting') : [];
   const wait = r ? r.open.filter((i) => i.kind === 'waiting') : [];
   const s = m.summary;
-  const headline = !r ? null : audit ? `${s.built} built${s.look ? `, ${s.look} to look at` : audit.clean ? ' and checked' : ''}. ${s.open ? many(s.open, 'question') + ' for you. ' : ''}${s.left} left out.` : `${many(ready.length + wait.length, 'change')} agreed, ${many(ask.length, 'question')} for you, ${s.left} left out.`;
+  const headline = !r ? null : audit ? `${s.built} built${s.look ? `, ${s.look} to look at` : audit.clean ? ' and checked' : ''}. ${s.open ? many(s.open, 'question') + ' for you. ' : ''}${s.left} left out.` : `${many(ready.length + wait.length, 'change')} agreed, ${ask.length ? many(ask.length, 'question') + ' for you, ' : ''}${s.left} left out.`;
   main.replaceChildren(...[
     el('button', { className: 'link', textContent: 'All meetings', onclick: go(async () => { here = null; await draw(); }) }),
     el('h1', { textContent: m.title, style: 'margin-top:14px' }),

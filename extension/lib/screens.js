@@ -65,6 +65,7 @@
       this.minGap = o.minGap || 2000;
       this.restless = o.restless || 10000;
       this.max = o.max || 400;
+      this.prefix = o.prefix || '';
       this.saved = []; // { id, sig }
       this.previous = null;
       this.current = null;
@@ -95,7 +96,7 @@
         return { id: seen.id, back: true };
       }
       if (this.count >= this.max) return null;
-      const entry = { id: 'p' + ++this.count, sig };
+      const entry = { id: 'p' + this.prefix + ++this.count, sig };
       this.saved.push(entry);
       if (this.saved.length > 60) this.saved.shift();
       this.current = entry;

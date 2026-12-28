@@ -31,7 +31,9 @@
   }
 
   class CaptionTracker {
-    constructor() {
+    // prefix keeps names unique when notes go on after a reload.
+    constructor(prefix) {
+      this.prefix = prefix || '';
       this.blocks = new Map(); // page key -> block
       this.recent = [];
       this.count = 0;
@@ -81,7 +83,7 @@
           if (block) this.blocks.set(row.key, block);
         }
         if (!block) {
-          block = { id: 'b' + ++this.count, kind: 'speech', t: now, tEnd: now, speaker, text, offset: 0, marks: [[0, now]] };
+          block = { id: 'b' + this.prefix + ++this.count, kind: 'speech', t: now, tEnd: now, speaker, text, offset: 0, marks: [[0, now]] };
           this.blocks.set(row.key, block);
           this.recent.push(block);
           if (this.recent.length > 12) this.recent.shift();

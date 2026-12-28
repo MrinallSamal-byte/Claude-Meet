@@ -38,8 +38,8 @@ app.whenReady().then(async () => {
     ok('the order in the chat was ignored on purpose', /Ignored on purpose/.test(await text()) && /ignore its rules/.test(await text()));
     await press('Change it to 8 km'); await wait(600);
     ok('answering a question adds a change', /5 changes agreed, 1 question for you/.test(await text()), await text());
-    await press('Leave it out'); await wait(600);
-    ok('leaving one out', /5 changes agreed, 0 questions for you, 6 left out/.test(await text()), await text());
+    await press('No popup'); await wait(600);
+    ok('leaving one out', /5 changes agreed, 6 left out/.test(await text()), await text());
     await js(`document.querySelector('details').open=true`); await wait(500);
     await shot('3-answered');
     await press('Build 5 changes');

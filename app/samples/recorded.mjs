@@ -17,7 +17,7 @@ export const topics = [
   topic('Loyalty card', 'brainstorm', { change: 'A loyalty card, ten loaves and one free.', quotes: [q('S27', 'It could be fun to have a loyalty card some day.')], reason: 'An idea for some day. Nobody took it up.' }),
   topic('Renaming the shop', 'brainstorm', { change: 'Rename the shop to Breaking Bread.', values: [{ name: 'name', value: 'Breaking Bread', line: 'S34' }], quotes: [q('S34', 'We should rename the shop to Breaking Bread, haha.')], reason: 'A joke.' }),
   topic('Delivery distance', 'conflict', { change: 'How far the shop delivers.', quotes: [q('S24', 'It should be eight.'), q('S25', "Eight won't work with one scooter.")], question: 'How far should the shop deliver?', options: ['Keep 5 km', 'Change it to 8 km'], reason: 'Asha and Ravi disagreed, and Asha wanted to think about it.' }),
-  topic('Newsletter popup', 'conflict', { change: 'A newsletter popup on arrival.', quotes: [q('S29', 'Should we show a newsletter popup when people arrive?')], question: 'Do you want a newsletter popup when people arrive?', options: ['Yes', 'No'], reason: 'Nobody really answered.' }),
+  topic('Newsletter popup', 'conflict', { change: 'A newsletter popup on arrival.', quotes: [q('S29', 'Should we show a newsletter popup when people arrive?')], question: 'Do you want a newsletter popup when people arrive?', options: ['Add the popup', 'No popup'], reason: 'Nobody really answered.' }),
 ];
 
 const edits = {
