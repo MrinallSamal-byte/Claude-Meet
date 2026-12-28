@@ -227,6 +227,9 @@ export function applyAnswers(items, answers = {}) {
     if (a.do === 'skip') return { ...item, status: item.status === 'finalized' || item.status === 'conflict' ? 'skipped' : item.status };
     if (a.do === 'build' && (item.status === 'conflict' || item.status === 'finalized')) {
       const text = t(a.text, 1500);
+      // An answer to a question about an agreed change adds to it. It never replaces what the
+      // team agreed.
+      if (item.status === 'finalized') return { ...item, answered: true, answer: text && text !== item.change ? text : undefined };
       const own = text && text !== item.change;
       return { ...item, status: 'finalized', answered: true, answer: text || undefined, change: own ? (item.sorted === 'finalized' ? text : `${item.title}: ${text}`) : item.change, values: own ? item.values.filter((v) => plain(text).includes(plain(v.value))) : item.values, holds: item.holds };
     }

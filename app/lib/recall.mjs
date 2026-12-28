@@ -12,18 +12,26 @@ import path from 'node:path';
 const MAX = 320000; // characters sent at most, about 80,000 tokens
 
 const stem = (w) => w.slice(0, Math.max(4, w.length - 2));
-// When everything doesn't fit, keep the lines near the question's words, with some around.
+// When everything doesn't fit, keep the lines that share the question's rarer words first,
+// with some lines around each, until the room is used up.
 function shorten(tl, question, room) {
   const want = words(question).map(stem);
+  const found = tl.lines.map((l) => { const w = words(l.text || '').map(stem); return want.filter((x) => w.some((y) => y.startsWith(x) || x.startsWith(y))); });
+  const often = {};
+  for (const f of found) for (const w of f) often[w] = (often[w] || 0) + 1;
+  const best = found.map((f, i) => ({ i, score: f.reduce((n, w) => n + 1 / often[w], 0) })).filter((x) => x.score).sort((a, b) => b.score - a.score);
   const keep = new Set();
-  tl.lines.forEach((l, i) => { const w = words(l.text || '').map(stem); if (want.some((x) => w.some((y) => y.startsWith(x) || x.startsWith(y)))) for (let k = i - 6; k <= i + 10; k++) keep.add(k); });
-  const text = story({ ...tl, lines: tl.lines.filter((l, i) => keep.has(i)) });
-  return text.slice(0, room);
+  let size = 0;
+  for (const { i } of best) {
+    if (size > room) break;
+    for (let k = Math.max(0, i - 6); k <= Math.min(tl.lines.length - 1, i + 10); k++) if (!keep.has(tl.lines[k])) { keep.add(tl.lines[k]); size += (tl.lines[k].text || '').length + 24; }
+  }
+  return keep.size ? story(tl, { brief: true, only: keep }) : '';
 }
 
 export function gather(question, only) {
   const all = Meeting.list().map((m) => { try { return { m, tl: m.timeline }; } catch { return null; } }).filter((x) => x && x.tl.lines.length && (!only || only === x.m.id)).sort((a, b) => (a.tl.startedAt < b.tl.startedAt ? -1 : 1)).slice(-200);
-  const full = all.map((x) => story(x.tl));
+  const full = all.map((x) => story(x.tl, { brief: true }));
   const total = full.reduce((n, s) => n + s.length, 0);
   let left = MAX;
   const parts = [];

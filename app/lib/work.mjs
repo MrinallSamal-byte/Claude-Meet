@@ -496,7 +496,7 @@ export async function audit(m, { say = nothing, signal, use, wish = settings(), 
   if (!run || run.state !== 'built') throw new EngineError('order', 'Build the changes first.');
   use = use || (await engines(wish)).use;
   const places = m.places;
-  const all = plan(m).map((i) => ({ ...i, where: places && places.items[i.id], adjusts: run && run.items[i.id] && run.items[i.id].adjusts }));
+  const all = plan(m).map((i) => ({ ...i, where: places && places.items[i.id], adjusts: (run && run.items[i.id] && run.items[i.id].adjusts) || (i.sorted === 'finalized' && i.answer && !i.holds.length ? [i.answer] : undefined) }));
   const built = all.filter((i) => run.items[i.id] && run.items[i.id].state === 'done');
   const left = all.filter((i) => ['deferred', 'rejected', 'brainstorm', 'conflict', 'skipped'].includes(i.status) || (i.status === 'finalized' && run.items[i.id] && !['done', 'already'].includes(run.items[i.id].state)));
   const root = run.root;

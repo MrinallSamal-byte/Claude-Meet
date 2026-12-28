@@ -163,7 +163,7 @@ ${item.adjust ? 'The change was already made on this branch. The owner looked at
 - "where" was worked out and checked beforehand. Start there, and change the same thing elsewhere only if the task says so. If the code shows that this place is wrong, answer "unclear".
 - Read the code first and follow the way it's written.${project.guide ? ` The project's own rules are in ${project.guide}.` : ''}
 - Change only what this task needs. No clean-ups, no extras, no new packages.
-- Use exact_values letter for letter.
+- Use exact_values letter for letter. Where "answer_from_owner" says something else, the answer wins.
 - Find every place that must change for the task to be true everywhere, such as texts, styles, tests and translations.
 - Update tests that checked the old behaviour. Never delete, skip or weaken a test for another reason.
 - Don't run git. Don't touch lock files, build settings, CI files or .env files.
