@@ -23,7 +23,7 @@ const WHY = {
   denied: 'wasn’t let in, so I stopped asking.', nobody: 'wasn’t let in for ten minutes, so I stopped waiting.', removed: 'was removed from the call. I won’t join it again by myself.',
   'no-meeting': 'couldn’t join: the link doesn’t lead to a meeting any more.', check: 'couldn’t join: Google asks to check that a person is there. Please open the link once in my Chrome profile.', 'signed-out': 'couldn’t join: my Chrome profile isn’t signed in to its Google account.',
   already: 'didn’t join: my account is already in this call in another window.', name: 'didn’t stay: my Google account’s name has to end with “(AI)”, so that everyone knows. Change the name, then ask me again.',
-  'no-lobby': 'couldn’t join: Meet’s page didn’t show a way in.', 'no-notice': 'left again, because I couldn’t post the notice that tells everyone I’m there.', 'tab-closed': 'lost the call, because the window was closed.',
+  'no-lobby': 'couldn’t join: Meet’s page didn’t show a way in.', 'no-notice': 'left again, because I couldn’t post the notice that tells everyone I’m there.', empty: 'left, because nobody else was there any more.', 'never-came': 'left, because nobody came.', 'tab-closed': 'lost the call, because the window was closed.',
 };
 const many = (n, one, more) => `${n} ${n === 1 ? one : more || one + 's'}`;
 
@@ -87,13 +87,21 @@ export class Hub {
 
   // ---- the browser's side
 
-  hello({ code, pairing }) {
+  // tab: which browser tab asks. on: it's sitting in the call already, after a break.
+  hello({ code, pairing, tab = null, on = false, name }) {
     this.metAt = this.now();
     if (pairing) return { ok: true };
-    const a = this.armed && this.armed.code === code ? this.armed : null;
+    // The app was closed and started again during the call. It goes on where it was.
+    if (on && !this.busy()) { const j = joins().find((x) => x.code === code) || { name: code, code, link: '', profile: '' }; this.armed = { ...j, at: this.now(), met: true, told: true, status: 'listening' }; }
+    let a = this.armed && this.armed.code === code ? this.armed : null;
+    // Yesterday's window with the same link stays out of it.
+    if (a && a.tab !== undefined && a.tab !== null && tab !== null && a.tab !== tab && !a.lost && !on) a = null;
     const id = 'T' + crypto.randomBytes(6).toString('hex');
-    if (a) { a.met = true; a.lost = null; for (const [k, s] of this.seats) if (s.code === code) { if (s.wake) s.wake(); this.seats.delete(k); if (s.brain) (this.kept = s.brain); } }
-    this.seats.set(id, { id, code, orders: [], join: a, brain: null });
+    let kept = null;
+    for (const [k, s] of this.seats) if (s.code === code && (s.tab === tab || (a && s.join === a))) { if (s.wake) s.wake(); this.seats.delete(k); if (s.brain && !s.brain.over) kept = { brain: s.brain, spend: s.spend }; }
+    const s = { id, code, tab, orders: [], join: a, brain: null };
+    this.seats.set(id, s);
+    if (a) { a.met = true; a.lost = null; a.tab = tab; if (kept || on) a.status = 'listening'; if (kept) { s.brain = kept.brain; s.spend = kept.spend; s.brain.attach((o) => this.order(s, o)); } else if (on) this.sit(s, name); }
     const who = settings().owner || 'the person who invited me';
     return { seat: id, plan: { join: !!a, name: a ? a.name : '', notice: `Hi, I’m an AI teammate, here for ${who}. I save the captions, this chat and the shared screen on ${settings().owner ? who + '’s' : 'their'} computer. The words also go to an AI service that follows along and sorts them. When I raise my hand, say my name and “go ahead”. I’m quiet otherwise. Type “pause notes” here to stop the notes.` } };
   }
@@ -129,7 +137,7 @@ export class Hub {
     if (what === 'joined') return;
     if (what === 'listening') { if (!s.brain) this.sit(s, name); if (!a.told) { a.told = true; this.tell(`I’m in ${a.name}${a.how === 'late' ? ', a little late' : ''}, and everyone was told.`); } return; }
     if (what === 'tab-closed') { a.lost = this.now(); return; }
-    if (s.brain && ['gone', 'left', 'removed'].includes(what)) { s.brain.end(); }
+    if (s.brain && ['gone', 'left', 'removed', 'empty', 'never-came'].includes(what)) { s.brain.end(); }
     a.over = true;
     if (this.armed === a) this.armed = null;
     if (what === 'left') return;
@@ -141,7 +149,6 @@ export class Hub {
 
   async sit(s, name) {
     const a = s.join;
-    if (this.kept) { const b = this.kept; this.kept = null; if (!b.over) { b.send = (o) => this.order(s, o); s.brain = b; return; } }
     const me = name && /\(\s*AI\s*\)/i.test(name) ? name : settings().seatName || 'Teammate (AI)';
     const id = this.uses().sort;
     const spend = { in: 0, cached: 0, out: 0, known: 0, calls: 0 };
@@ -149,7 +156,7 @@ export class Hub {
     const older = olderDecisions({ id: '', timeline: { title: a.name, people: [], startedAt: new Date(this.now()).toISOString() } });
     s.spend = spend;
     s.brain = new Seat({
-      name: me, now: this.now, open: a.team, older, log: (t) => this.log(t), send: (o) => this.order(s, o), speak: this.voice,
+      name: me, now: this.now, open: a.team, known: a.people || null, older, log: (t) => this.log(t), send: (o) => this.order(s, o), speak: this.voice,
       think: this.thinkWith || (async (prompt) => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'teammate-think-')); try { return await askEngine(id, 'opinion', { prompt, schema: OPINION, cwd: dir, timeout: 60000, used }, settings()); } finally { fs.rmSync(dir, { recursive: true, force: true }); } }),
       talk: this.talkWith || new Talk(id, talkSystem(me), { used }),
     });
@@ -164,6 +171,7 @@ export class Hub {
     const j = (s && s.join) || joins().find((x) => x.code === (raw && raw.code));
     if (s) { s.brain.end(); raw = s.brain.clean(raw); }
     if (j && !raw.title) raw.title = j.name;
+    if (j && j.id && j.team && s && s.brain) change(j.id, (x) => { x.people = [...new Set([...(x.people || []), ...s.brain.came.keys()])].filter((n) => n !== s.brain.name).slice(-60); });
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'teammate-in-'));
     let m;
     try { const f = path.join(dir, 'x.meeting.json'); fs.writeFileSync(f, JSON.stringify(raw)); m = Meeting.open(f); } finally { fs.rmSync(dir, { recursive: true, force: true }); }

@@ -30,7 +30,7 @@ M.draw=()=>{const log=$('log');log.innerHTML='';if($('side').style.display!=='bl
 M.chat=(who,text,at)=>{M.msgs.push({who,text,at:at||new Date()});M.draw();};
 $('chatb').onclick=()=>{$('side').style.display=$('side').style.display==='block'?'none':'block';M.draw();};
 $('send').onclick=()=>{const v=$('ta').value;if(v){$('ta').value='';M.chat('me',v);}};
-$('leave').onclick=()=>{M.left=true;document.querySelector('.bar').remove();};
+$('leave').onclick=()=>{M.left=true;document.querySelector('.bar').remove();const h=document.createElement('h1');h.textContent='You left the meeting';document.body.append(h);};
 $('hand').onclick=()=>{const b=$('hand');const up=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',up);M.hands=(M.hands||0)+(up?1:0);M.handUp=up;};
 $('mic').addEventListener('click',()=>{if(M.locked)$('mic').dataset.isMuted='true';});
 // ---- before the call, as somebody with their own account sees it: ?lobby=ask or ?lobby=now

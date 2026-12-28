@@ -48,9 +48,10 @@ export class Talk {
   // Gives the text piece by piece. One question at a time.
   ask(text, onText = () => {}, { timeout = 20000 } = {}) {
     if (this.now) return Promise.reject(new EngineError('busy', 'Still answering.'));
-    if (this.turns >= 6) this.close(); // a long talk costs more with every turn
+    clearTimeout(this.next);
     try { this.open(); } catch (e) { return Promise.reject(e); }
     this.turns++;
+    if (this.turns >= 6) this.next = setTimeout(() => { if (!this.now) this.fresh(); }, timeout + 1000).unref(); // a long talk costs more with every turn
     return new Promise((ok, no) => {
       const t = setTimeout(() => { if (this.now === n) { this.now = null; this.close(); no(new EngineError('time', 'It took too long.')); } }, timeout);
       const n = (this.now = { got: '', onText, ok: (v) => { clearTimeout(t); ok(v); }, no: (e) => { clearTimeout(t); no(e); } });
@@ -58,6 +59,8 @@ export class Talk {
       this.child.stdin.write(JSON.stringify(LINE[this.id](pre + text)) + '\n');
     });
   }
-  hush() { if (this.now) { const n = this.now; this.now = null; n.ok(n.got); this.close(); } }
-  close() { const c = this.child; this.child = null; this.turns = 0; if (c) { try { c.stdin.end(); } catch {} c.kill(); fs.rm(this.dir, { recursive: true, force: true }, () => {}); } }
+  hush() { if (this.now) { const n = this.now; this.now = null; n.ok(n.got); this.fresh(); } }
+  // A new one is started right away, so that the next question doesn't wait for it.
+  fresh() { this.close(); try { this.open(); } catch {} }
+  close() { clearTimeout(this.next); const c = this.child; this.child = null; this.turns = 0; if (c) { try { c.stdin.end(); } catch {} c.kill(); fs.rm(this.dir, { recursive: true, force: true }, () => {}); } }
 }

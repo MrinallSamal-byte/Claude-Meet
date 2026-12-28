@@ -18,7 +18,7 @@ export function putJoin(j) {
   const old = list.find((x) => x.id === j.id);
   const days = Array.isArray(j.days) ? [...new Set(j.days.map(Number))].filter((d) => d >= 0 && d <= 6).sort() : [];
   const time = /^([01]?\d|2[0-3]):[0-5]\d$/.test(j.time || '') ? j.time.padStart(5, '0') : '';
-  const next = { id: old ? old.id : 'J' + crypto.randomBytes(4).toString('hex'), name: String(j.name || '').replace(/\s+/g, ' ').trim().slice(0, 60) || at.code, link: at.link, code: at.code, profile: String(j.profile || '').slice(0, 80), days, time, once: typeof j.once === 'number' ? j.once : null, project: String(j.project || '').slice(0, 500), build: j.build !== false, team: !!j.team, skip: (old && old.skip) || [], done: (old && old.done) || [] };
+  const next = { id: old ? old.id : 'J' + crypto.randomBytes(4).toString('hex'), name: String(j.name || '').replace(/\s+/g, ' ').trim().slice(0, 60) || at.code, link: at.link, code: at.code, profile: String(j.profile || '').slice(0, 80), days, time, once: typeof j.once === 'number' ? j.once : null, project: String(j.project || '').slice(0, 500), build: j.build !== false, team: !!j.team, skip: (old && old.skip) || [], done: (old && old.done) || [], ...(old && old.people && old.link === at.link ? { people: old.people } : {}) };
   saveJoins([...list.filter((x) => x.id !== next.id), next]);
   return next;
 }

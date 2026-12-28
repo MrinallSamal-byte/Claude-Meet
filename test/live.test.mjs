@@ -127,3 +127,38 @@ test('with outsiders possible it gets no code and no older decisions', async () 
   const c = call({ older }); await c.talkAbout(); assert.doesNotMatch(c.seen[0], /Secret older plan/); await c.say('Ravi', 'Claude, what about the delivery distance page?', 1500); assert.doesNotMatch(c.talk.asked[0], /Secret older/);
   const d = call({ older, open: true }); await d.talkAbout(); assert.match(d.seen[0], /Secret older plan/);
 });
+test('asked something else while its hand is up: it answers, knows its point, and keeps the hand', async () => {
+  const c = call(); await c.talkAbout(); await c.say('Ravi', 'Claude, which file has the header?', 2000);
+  assert.match(c.talk.asked[0], /delivery fee is above eight/); await c.speaks(); assert.ok(c.seat.pending); assert.equal(c.did('lower').length, 0);
+});
+test('no voice on this computer: the answer goes into the chat', async () => {
+  const c = call({ speak: async () => { throw new Error('no voice'); } }); await c.say('Ravi', 'Claude, is the header the same on every page?', 2500);
+  assert.equal(c.did('say').length, 0); assert.equal(c.did('chat')[0].text, 'The header is shared by all five pages. So it changes everywhere.'); assert.equal(c.seat.saying, null);
+});
+test('a slow answer: says that it’s looking, and a very slow one comes in the chat', async () => {
+  const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+  const c = call({ rules: { check: 20, late: 60 } }); let go; c.talk.ask = async (p, on) => { await new Promise((r) => { go = r; }); on('The header is shared by all pages. '); };
+  c.seat.words({ key: 'q', speaker: 'Ravi', text: 'Claude, is the header the same on every page?' }); c.seat.due.at = 0; const t = c.seat.tick(); await nap(40);
+  assert.equal(spoken(c), 'Let me check.'); await nap(60); assert.equal(c.did('say').at(-1).more, false); c.seat.spoke({ id: c.did('say')[0].id, what: 'ended' }); go(); await t;
+  assert.equal(c.did('chat')[0].text, 'The header is shared by all pages.'); assert.equal(c.seat.saying, null);
+});
+test('the browser never answers: it doesn’t stay stuck', async () => {
+  const c = call(); await c.talkAbout(); await c.say('Asha Rao', 'Claude, go ahead.', 700); await c.wait(15000); assert.equal(c.seat.saying, null);
+  await c.say('Ravi', 'Claude, which file has the header?', 2000); assert.equal(c.did('say').length > 1, true);
+});
+test('a person who repeats its words later is heard as that person', async () => {
+  const c = call(); await c.talkAbout(); await c.say('Asha Rao', 'Claude, go ahead.', 700); await c.speaks(); await c.wait(6000);
+  await c.say('Ravi', 'Right, nobody has said what the delivery fee is above eight kilometres, so it is forty rupees', 500); assert.ok(!c.seat.lines.at(-1).echo);
+});
+test('somebody who came late isn’t told what was said before', async () => {
+  const c = call(); await c.say('Asha Rao', 'Priya’s contract ends in March, we shouldn’t tell her yet.', 90000); c.seat.setPeople(['Asha Rao', 'Ravi', 'Priya']); await c.say('Priya', 'Claude, what did they say about me?', 2000);
+  assert.doesNotMatch(c.talk.asked[0], /contract ends in March/);
+});
+test('a name this team’s calls never had: no code from then on', () => {
+  const c = call({ open: true, known: ['Asha Rao', 'Ravi'] }); assert.equal(c.seat.open, true); c.seat.setPeople(['Asha Rao', 'Ravi', 'Client Person']); assert.equal(c.seat.open, false); assert.match(c.seat.note, /Client Person is new/);
+});
+test('nothing that looks like a key is said, and the chat gets the place, not the line of code', async () => {
+  const c = call({ answer: ['The key is sk-abcdef1234567890abcd. ', 'It is in the settings.'] }); await c.say('Ravi', 'Claude, which key does the page use?', 2500); assert.doesNotMatch(spoken(c), /sk-/);
+  const site = { files: new Map([['src/a.js', { name: 'src/a.js', lines: ['const FEE = secretPlan(8);'], test: false }]]), routes: [], all: new Set() };
+  const d = call({ open: true, site, view: { ...VIEW, kind: 'clash_code', file: 'src/a.js', line_text: 'const FEE = secretPlan(8);' } }); await d.talkAbout(); await d.say('Asha Rao', 'Claude, go ahead.', 700); await d.speaks(); assert.match(d.did('chat')[0].text, /^src\/a\.js, line 1$/);
+});

@@ -332,6 +332,8 @@
   const JOIN = /^(join now|join|join anyway|अभी शामिल हों|शामिल हों)$/i;
   const ASK = /^(ask to join|शामिल होने के लिए कहें|शामिल होने का अनुरोध करें)$/i;
   // What stands on the page before the call.
+  // Meet's own page after a call says that it's over. Without it, it may be a dropped line.
+  function ended() { const t = squash(document.body.innerText).slice(0, 4000); return /you.ve been removed|removed you from/i.test(t) ? 'removed' : /you(?:.ve)? left the|\brejoin\b|return(?:ing)? to home|(?:call|meeting) (?:has )?ended|आपने (?:कॉल|मीटिंग)/i.test(t) ? 'gone' : ''; }
   function lobby() {
     const text = squash(document.body.innerText).slice(0, 4000);
     if (/you can.t join this (?:video )?call|denied your request|someone in the call denied|not allowed to join/i.test(text)) return { stop: 'denied', text: '' };
@@ -381,5 +383,5 @@
     });
   }
 
-  MT.page = { inCall, meeting, captions, turnCaptionsOn, chat, openChat, sendChat, sharedScreen, presenting, people, selfName, names, liveDevices, handUp, hand, mic, micOn, lobby, cancelAsk, leaveCall, point, _reset() { taughtCaptions = taughtScreen = null; } };
+  MT.page = { inCall, meeting, captions, turnCaptionsOn, chat, openChat, sendChat, sharedScreen, presenting, people, selfName, names, liveDevices, handUp, hand, mic, micOn, lobby, ended, cancelAsk, leaveCall, point, _reset() { taughtCaptions = taughtScreen = null; } };
 })(globalThis);

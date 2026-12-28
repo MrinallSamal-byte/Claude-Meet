@@ -7,18 +7,22 @@ import { plain } from './gate.mjs';
 const HEARD = { claude: ['claud', 'clod', 'clawed', 'cloud', 'clyde', 'klaud', 'claudia', 'claudes', 'क्लॉड', 'क्लाउड', 'क्लोड', 'क्लाड'] };
 const near = (a, b) => {
   if (a === b) return true;
-  if (Math.abs(a.length - b.length) > 1 || Math.min(a.length, b.length) < 5) return false;
+  if (Math.abs(a.length - b.length) > 1 || Math.min(a.length, b.length) < 4) return false;
+  if (Math.min(a.length, b.length) === 4 && a.slice(0, 3) !== b.slice(0, 3)) return false;
   let i = 0; while (i < a.length && a[i] === b[i]) i++;
   let j = 0; while (j < Math.min(a.length, b.length) - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
   return Math.max(a.length, b.length) - i - j <= 1;
 };
+// A name written in Hindi letters, spelled out: नोवा is nova.
+const HI = Object.fromEntries('क:k ख:kh ग:g घ:gh च:ch छ:chh ज:j झ:jh ट:t ठ:th ड:d ढ:dh ण:n त:t थ:th द:d ध:dh न:n प:p फ:ph ब:b भ:bh म:m य:y र:r ल:l व:v श:sh ष:sh स:s ह:h अ:a आ:a इ:i ई:i उ:u ऊ:u ए:e ऐ:ai ओ:o औ:au ा:a ि:i ी:i ु:u ू:u े:e ै:ai ो:o ौ:au ॉ:o ऑ:o ं:n ँ:n'.split(' ').map((x) => x.split(':')));
+const latin = (w) => (/[\u0900-\u097f]/.test(w) ? [...w].map((c) => HI[c] || '').join('') : w);
 export const firstName = (name) => plain(String(name || '').replace(/\(.*?\)/g, '')).split(' ')[0] || '';
 export const sameSounding = (name, people) => { const me = firstName(name); return people.filter((p) => !/\(\s*AI\s*\)/i.test(p)).find((p) => { const f = firstName(p); return f && (near(f, me) || (HEARD[me] || []).includes(f)); }) || null; };
 
-const GO = 'go ahead|go on|go for it|please go|please speak|speak up|you (?:can |may |should )?(?:speak|go|talk|start)|speak|your turn|your thoughts?|your (?:view|opinion|take|idea|input)|the floor is yours|floor is yours|over to you|(?:you )?(?:had|have|raised|ve got) your hand (?:up|raised)|you raised your hand|your hand is up|tell us|say it|share (?:it|your|with)|what is it|what do you (?:think|say|suggest)|what would you|what s your|any (?:thoughts?|ideas?|opinion)|do you have (?:something|anything|a point)|we re listening|bolo|boliye|bol|bolna|batao|bataiye|bata|kaho|kya lagta|kya bolte|kya kehte|aap boliye|tum bolo|बोलो|बोलिए|बोलिये|बोल|बताओ|बताइए|बताइये|कहो|कहिए|क्या लगता|क्या कहते|आप बोलिए';
+const GO = 'go ahead|go on|go for it|please go|please speak|speak up|you (?:can |may |should )?(?:speak|go|talk|start)|speak|your turn|your thoughts?|your (?:view|opinion|take|idea|input)|the floor is yours|floor is yours|over to you|(?:you )?(?:had|have|raised|ve got) your hand (?:up|raised)|you raised your hand|your hand is up|tell us|say it|share (?:it|your|with)|what is it|what do you (?:think|say|suggest|want to (?:say|add))|what would you|what s your|(?:anything|something) (?:to (?:add|say)|you (?:want|would like) to (?:add|say))|(?:do |would )?you (?:want|like|wish) to (?:say|add|speak)|kuch (?:bolna|kehna|kahna)|कुछ (?:बोलना|कहना)|any (?:thoughts?|ideas?|opinion)|do you have (?:something|anything|a point)|we re listening|bolo|boliye|bol|bolna|batao|bataiye|bata|kaho|kya lagta|kya bolte|kya kehte|aap boliye|tum bolo|बोलो|बोलिए|बोलिये|बोल|बताओ|बताइए|बताइये|कहो|कहिए|क्या लगता|क्या कहते|आप बोलिए';
 const WAIT = 'wait|hold on|hold that|hang on|one (?:sec|second|minute|moment)|a (?:sec|second|minute|moment)|not (?:now|yet)|in a (?:minute|moment|bit)|later|after (?:this|that|him|her|them|\\S+)|don t (?:speak|talk|go|start|say)|let (?:him|her|them|me|\\S+) finish|ruko|rukiye|ruk|baad mein|abhi nahi|ek minute|रुको|रुकिए|रुक|बाद में|अभी नहीं|एक मिनट';
-const STOP = 'stop|enough|that s enough|be quiet|quiet|shut up|okay thanks|ok thanks|thanks|thank you|got it|we got it|bas|chup|shukriya|dhanyavaad|बस|चुप|शुक्रिया|धन्यवाद|रुको|रुकिए|ruko|ruk|wait|hold on|hang on';
-const LEAD = '(?:(?:ok|okay|yes|yeah|yep|yup|so|and|well|alright|all right|right|hey|hi|hello|sure|please|now|haan|han|ha|accha|acha|theek hai|thik hai|arre|are|toh|to|ji|हाँ|हां|अच्छा|ठीक है|अरे|तो) )*';
+const STOP = 'stop(?: stop)*|never ?mind|no thanks|one (?:sec|second|minute|moment)|enough|that s enough|be quiet|quiet|shut up|okay thanks|ok thanks|thanks|thank you|got it|we got it|bas|chup|shukriya|dhanyavaad|बस|चुप|शुक्रिया|धन्यवाद|रुको|रुकिए|ruko|ruk|wait|hold on|hang on';
+const LEAD = '(?:(?:sorry|no|ok|okay|yes|yeah|yep|yup|so|and|well|alright|all right|right|hey|hi|hello|sure|please|now|haan|han|ha|accha|acha|theek hai|thik hai|arre|are|toh|to|ji|हाँ|हां|अच्छा|ठीक है|अरे|तो) )*';
 // JavaScript's own word boundary knows only English letters.
 const L = '[\\p{L}\\p{M}\\p{N}]';
 const EDGE = `(?:(?<=${L})(?!${L})|(?<!${L})(?=${L}))`;
@@ -27,30 +31,53 @@ const rx = (s) => { if (!memo.has(s)) memo.set(s, new RegExp(s.replaceAll('\\b',
 
 // names: the teammate's name. handUp: whether its hand is up. twin: a person has the same name.
 // Returns 'go' (say what you have), 'question' (they ask something else), 'wait', 'stop' or null.
-export function hear(text, { name, handUp = false, speaking = false, twin = false } = {}) {
-  let t = plain(text).replace(/['’]/g, ' ').replace(/[^\p{L}\p{M}\p{N}? ]+/gu, ' ').replace(/\s+/g, ' ').trim();
-  const asks = /[?？]\s*$/.test(String(text).trim());
+export function hear(text, { name, handUp = false, speaking = false, twin = false, people = [] } = {}) {
+  const flat = (x) => plain(x).replace(/['’]/g, ' ').replace(/[^\p{L}\p{M}\p{N}? ]+/gu, ' ').replace(/\s+/g, ' ').trim();
+  let t = flat(text);
+  let asks = /[?？]\s*$/.test(String(text).trim());
   const me = firstName(name);
   if (speaking && rx(`^${LEAD}(?:${STOP})(?: ${me}| \\w+)?$`).test(t)) return 'stop';
   // Everything that can stand for the name becomes one word.
-  const alone = [...(HEARD[me] || []), me].filter(Boolean);
-  const words = t.split(' ');
+  const strong = (w) => w === me || near(latin(w), me);
+  const weak = (w) => (HEARD[me] || []).includes(w);
+  const isMe = (w) => !twin && (strong(w) || weak(w));
+  const others = new Set(people.filter((p) => !/\(\s*AI\s*\)/i.test(p)).map(firstName).filter((x) => x && !strong(x)));
+  let sure = false; // the name itself, not a word that captions often write for it
+  let called = false; // said to it: "…, Claude?"
   let said = false;
-  const out = words.map((w, i) => {
-    const isAI = /^(ai|एआई)$/.test(w);
-    if (isAI) { said = true; return 'zzname'; }
-    if (twin || !(alone.includes(w) || near(w, me))) return w;
-    // "Claude Code", "Claude's", "the cloud", "cloud hosting" are things, not the teammate.
-    const next = words[i + 1] || ''; const prev = words[i - 1] || '';
-    if (/^(code|s|pro|max|api|plan|app|model|desktop|storage|hosting|server|servers|function|functions|backup|provider|computing|sync|account)$/.test(next) && !/^(s|account|plan)$/.test(w)) return w;
-    if (/^(the|a|this|our|your|my|google|anthropic|using|use|used|with|by|via|like|in|on|to|from|of|about|than|and|or|mr|mrs|open)$/.test(prev) && !(prev === 'from' && /\bhear from$/.test(words.slice(0, i).join(' '))) && !/\b(?:hold|hang|go) on$/.test(words.slice(0, i).join(' ')) && !(prev === 'to' && /\bover to$/.test(words.slice(0, i).join(' '))) && !(prev === 'and' && i <= 2)) return w;
-    said = true;
-    return 'zzname';
-  });
+  let theirs = false; // the word goes to somebody else in the same breath
+  const parts = [];
+  for (const one of String(text).match(/[^.!?？।]+[.!?？।]*/g) || []) {
+    // Names of other people it's said to: "Ravi, …", "…, Ravi?", or anybody known to be here.
+    const vocative = [/^\s*(?:(?:ok|okay|yes|so|and|now|then|well|right|hey|hi|alright|sure|please|haan|accha),?\s+)*(\p{Lu}[\p{L}\p{M}]+),/iu.exec(one), ...one.matchAll(/,\s*(\p{Lu}[\p{L}\p{M}]+)\s*(?=[,.!?]|$)/gu)].filter(Boolean).map((m) => m[1]).filter((w) => /^\p{Lu}/u.test(w)).map((w) => plain(w)).filter((w) => !isMe(w) && !/^(ai|ok|okay|yes|no|so|and|now|then|well|right|hey|hi|sorry|thanks|sure|please|haan|accha|wait|ji|aws|pm|am)$/.test(w));
+    const words = flat(one).split(' ').filter(Boolean);
+    const has = words.some((w) => isMe(w) || /^(ai|एआई)$/.test(w));
+    const other = vocative.length > 0 || words.some((w, i) => others.has(w) && (i === 0 || i === words.length - 1));
+    if (!has && other) break; // from here on it's about somebody else
+    // "Thanks, Claude." closes what it said. What follows is for the others.
+    if (has && rx(`^${LEAD}(?:thanks|thank you|thanks a lot|good point|nice|great|perfect|shukriya|dhanyavaad|शुक्रिया|धन्यवाद) \\S+$`).test(words.join(' ')) && isMe(words.at(-1))) continue;
+    asks = /[?？]\s*$/.test(one.trim());
+    if (vocative.length) theirs = true;
+    const cap = one.match(/\p{Lu}[\p{L}\p{M}]+/gu) || [];
+    parts.push(...words.map((w, i) => {
+      const next = words[i + 1] || ''; const prev = words[i - 1] || ''; const head = words.slice(0, i).join(' ');
+      const start = rx(`^${LEAD}$`).test(head ? head + ' ' : '');
+      const comma = new RegExp(`,\\s*${w}\\W*$`, 'iu').test(one);
+      if (/^(ai|एआई)$/.test(w)) { if (!start && !comma && !rx(`(?:${GO}|${WAIT}|${STOP}|over to|hear from|let)$`).test(head)) return w; if (prev === 'let' && !/^(speak|talk|finish|go)$/.test(next)) return w; said = sure = true; called = called || comma || start; return 'zzname'; }
+      if (!isMe(w)) return others.has(w) || (i > 0 && cap.some((c) => plain(c) === w) && rx(`(?:${GO})$`).test(head)) ? 'zzother' : w;
+      // "Claude Code", "Claude's", "the cloud", "cloud hosting" are things, not the teammate.
+      if (/^(code|s|pro|max|api|plan|app|model|desktop|storage|hosting|server|servers|function|functions|backup|provider|computing|sync|account)$/.test(next) && !/^(s|account|plan)$/.test(w)) return w;
+      if (/^(the|a|this|our|your|my|their|new|google|anthropic|using|use|used|with|by|via|like|in|on|to|from|of|about|than|and|or|mr|mrs|open|mention|try|invited|for)$/.test(prev) && !(prev === 'from' && /\bhear from$/.test(head)) && !/\b(?:hold|hang|go) on$/.test(head) && !(prev === 'to' && /\bover to$/.test(head)) && !(prev === 'and' && i <= 2)) return w;
+      said = true; if (strong(w)) sure = true; if (comma || start) called = true;
+      return 'zzname';
+    }));
+  }
   if (!said) return null;
-  t = out.join(' ').replace(/(zzname )+(?=zzname)/g, '');
+  t = parts.join(' ').replace(/(zzname )+(?=zzname)/g, '');
   if (speaking && rx(`(?:^| )@ ${LEAD}(?:${STOP})\\b|\\b(?:${STOP}) @$`).test(t)) return 'stop';
   if (rx(`(?:^|^${LEAD}|\\b)@ ${LEAD}(?:${WAIT})(?: |$)|(?:^| )(?:${WAIT}) @(?: |$)|\\bdon t let @|\\bnot @\\b|\\b@ (?:can|will|you can|you may|please) (?:speak|go|talk|answer|start) (?:${WAIT})(?: |$)|@ (?:can|could|would) you (?:please )?(?:${WAIT})(?: |$)`).test(t) && !rx(`(?:${WAIT}).{0,20}(?:is over|is done).{0,10}(?:${GO})`).test(t)) return 'wait';
+  if (theirs || rx(`(?:${GO}) (?:please )?zzother`).test(t)) return null;
+  if (!sure && /\blet zzname go$/.test(t)) return null;
   if (rx('\\blet (?:s |us )?(?:hear|listen)(?: from| to| what)? @|\\blet @ (?:speak|go|talk|finish|answer|say)|\\bover to @|(?:^| )@ (?:can|may) (?:speak|go|talk|start)(?: (?:now|ahead|first))?$|(?:^| )@ (?:has|had|raised|has raised) (?:a |its |his |her |their )?(?:hand|point|something|question).{0,30}\\b(?:go ahead|let s hear|yes)\\b|@ ko (?:bolne|bolna)|@ को बोलने').test(t)) return 'go';
   // The name, then an invitation right behind it, or an invitation and then the name.
   if (rx(`(?:^|^${LEAD}|[^ ]+ )@ ${LEAD}(?:${GO})(?: |$)`).test(t) && !rx('\\b(?:told|tell|ask|asked|made|makes|let|if|when|did|does|can|will|would|had|says|said) @ ').test(t)) return tail(t, asks) ? 'question' : 'go';
@@ -59,9 +86,12 @@ export function hear(text, { name, handUp = false, speaking = false, twin = fals
   if (rx(`^${LEAD}@(?: ji| जी)?\\s*\\??$`).test(t)) return handUp || asks ? 'go' : null;
   // Spoken to by name and asked something: "Claude, which file has the button?"
   const after = rx(`^${LEAD}@ (.+)$`).exec(t);
+  if (!sure && !(after && rx('^(?:what|which|where|when|why|how|can you|could you|do you|will you|kya|kaun|kahan|kab|kyun|kaise)\\b').test(after[1]))) return null;
+  // Captions may leave the question mark out: "Claude, is the price the same?"
+  if (after && called && /^[^,]*,/.test(String(text)) && rx('^(?:is|are|was|were|does|did|do|should|shall|has|have|will|would) (?:the|this|that|it|we|our|there|they|anyone|you|everything)\\b').test(after[1])) return 'question';
   if (after && (asks || rx(`^${LEAD}(?:what|which|where|who|when|why|how|can you|could you|do you|tell|explain|check|find|remind|kya|kaun|kahan|kab|kyun|kaise|क्या|कौन|कहाँ|कहां|कब|क्यों|कैसे)\\b`).test(after[1]))) return 'question';
   const before = rx('(.+) @\\s*\\??$').exec(t);
-  if (before && asks && !rx('\\b(?:use|using|about|with|for|like|by|ask|tell|need|have|want|than|is|was|called|named)$').test(before[1])) return 'question';
+  if (before && asks && (called || rx('^(?:\\S+ )?(?:what|which|where|when|why|how|can you|could you)\\b').test(before[1])) && !rx('\\b(?:use|using|about|with|for|like|by|ask|tell|need|have|want|than|is|was|called|named)$').test(before[1])) return 'question';
   return null;
 }
 // "Claude, what do you think about the price?" asks for something of its own when it goes on.

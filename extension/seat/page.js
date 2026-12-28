@@ -40,7 +40,7 @@
       const d = e.inputBuffer.getChannelData(0);
       let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] * d[i];
       loud.push(Math.sqrt(s / (d.length / 4)) > 0.02); if (loud.length > 24) loud.shift();
-      if (now && now.playing && loud.slice(-11).filter(Boolean).length >= 9) stop('stopped');
+      if (now && now.playing && loud.slice(-8).filter(Boolean).length >= 7) stop('stopped');
     };
     setInterval(find, 1000); find();
   }
@@ -53,6 +53,7 @@
   async function say({ id, clips, more }) {
     if (now && now.id !== id) stop('stopped');
     if (gone.has(id)) return;
+    tell({ id, what: 'got' });
     if (!now) {
       now = { id, queue: [], more: true, playing: false }; sound();
       if (ctx.state !== 'running') await Promise.race([ctx.resume().catch(() => {}), nap(400)]);

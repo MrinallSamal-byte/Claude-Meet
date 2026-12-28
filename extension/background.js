@@ -132,7 +132,7 @@ chrome.runtime.onConnect.addListener((port) => {
   async function loop() {
     while (open) {
       try {
-        if (!seat) { const r = await app('hello', hello); seat = r.seat; state(true); tell({ plan: r.plan }); if (r.plan && r.plan.join && tab) chrome.tabs.update(tab, { muted: true }).catch(() => {}); }
+        if (!seat) { const r = await app('hello', { ...hello, tab: tab ?? null }); seat = r.seat; state(true); tell({ plan: r.plan }); if (r.plan && r.plan.join && tab) chrome.tabs.update(tab, { muted: true }).catch(() => {}); }
         const r = await app('orders', { seat }, 28000);
         state(true);
         for (const order of r.orders || []) tell({ order });
@@ -140,7 +140,7 @@ chrome.runtime.onConnect.addListener((port) => {
       } catch (e) { if (e.message === 'not paired') return; if (/^app 4|wrong/.test(e.message)) seat = null; if (e.name !== 'TimeoutError') { state(false); await new Promise((r) => setTimeout(r, 3000)); } }
     }
   }
-  port.onMessage.addListener((m) => { if (m.hello) { hello = m.hello; loop(); } else push(m); });
+  port.onMessage.addListener((m) => { if (m.hello) { hello = m.hello; loop(); } else { if (m.status) hello = { ...hello, on: m.status === 'listening', name: m.name || hello.name }; push(m); } });
   port.onDisconnect.addListener(() => { if (seat) app('events', { seat, status: 'tab-closed' }).catch(() => {}); open = false; });
 });
 

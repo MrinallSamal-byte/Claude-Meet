@@ -4,13 +4,13 @@
 (function () {
   const MT = globalThis.MT;
   const page = MT.page;
-  const LIMIT = { lobby: 60000, wait: 600000, alone: 150000 };
+  const LIMIT = { lobby: 60000, wait: 600000, alone: 180000, first: 900000 };
 
   MT.seat = function ({ recorder, panel }) {
     let port = null;
     let live = false; // the app answers
     let plan = null; // what the app wants for this call
-    let pressed = 0; let joined = 0; let told = 0; let since = Date.now(); let alone = 0; let speaking = null; let hand = null; let mine = false; let done = false;
+    let pressed = 0; let joined = 0; let told = 0; let since = Date.now(); let alone = 0; let speaking = null; let hand = null; let mine = false; let done = false; let company = false; let out = 0;
     const seen = new Map(); const chats = new Set();
 
     const send = (m) => { try { port && port.postMessage(m); } catch {} };
@@ -18,12 +18,13 @@
       try { port = chrome.runtime.connect({ name: 'seat' }); } catch { return; }
       port.onMessage.addListener((m) => { if (m.live !== undefined) { live = m.live; panel.seat(live ? plan || {} : null, live ? '' : 'The app isn’t running on this computer.'); } if (m.plan) { plan = m.plan; panel.seat(plan); } if (m.order) order(m.order); });
       port.onDisconnect.addListener(() => { port = null; live = false; setTimeout(connect, 2000); });
-      send({ hello: { code: page.meeting().code, inCall: page.inCall() } });
+      send({ hello: { code: page.meeting().code, on: told > 0, name: page.selfName() } });
     }
 
     const toPage = (m) => document.dispatchEvent(new CustomEvent('mt-seat-in', { detail: JSON.stringify(m) }));
     document.addEventListener('mt-seat-out', (e) => {
       let m; try { m = JSON.parse(e.detail); } catch { return; }
+      if (m.what === 'got') { got.add(m.id); return; }
       if (!['started', 'ended', 'stopped', 'nomic'].includes(m.what)) return;
       if (m.what !== 'started' && speaking && speaking === m.id) { speaking = null; page.mic(false); }
       send({ spoke: { id: String(m.id), what: m.what, at: m.at } });
@@ -40,15 +41,18 @@
           if (gone.has(o.id)) return;
           speaking = o.id; gone.add(o.id);
           opening = page.mic(true);
+          // The part inside Meet's page answers at once. When it isn't there nobody would hear.
+          setTimeout(() => { if (speaking === o.id && !got.has(o.id)) { speaking = null; page.mic(false); send({ spoke: { id: o.id, what: 'nomic' } }); } }, 2500);
           if (!(await opening)) { speaking = null; return send({ spoke: { id: o.id, what: 'nomic' } }); }
         } else await opening; // the first piece decides whether the microphone opens
         if (speaking === o.id) toPage(o);
       }
     }
-    const gone = new Set();
+    const gone = new Set(); const got = new Set();
     let opening = null;
 
-    async function leave(byOrder) { mine = byOrder; if (recorder.state !== 'idle') await recorder.finish(); page.leaveCall(); }
+    let why = '';
+    async function leave(byOrder, reason = '') { mine = byOrder; why = reason; if (recorder.state !== 'idle') await recorder.finish(); page.leaveCall(); }
 
     // What people say goes on as it is written, because an invitation shouldn't have to wait.
     function hear() {
@@ -80,6 +84,7 @@
       if (!port || !plan || done) return;
       const t = Date.now();
       if (page.inCall()) {
+        out = 0;
         if (!joined) {
           joined = t; since = t;
           page.liveDevices().forEach((d) => d.button.click());
@@ -91,15 +96,23 @@
         if (plan.join && !told && t - joined > 2500) { if (recorder.state !== 'idle') { told = t; send({ status: 'listening', name: page.selfName() }); } else announce(); }
         // Meet's own "somebody is here" list. When everyone has gone, it goes too.
         const n = page.people().size;
-        if (n > 1) alone = 0; else if (!alone) alone = t;
-        if (plan.join && told > 0 && alone && t - alone > LIMIT.alone) { alone = 0; return leave(true); }
+        if (n > 1) { alone = 0; company = true; } else if (!alone) alone = t;
+        if (plan.join && told > 0 && alone && t - alone > (company ? LIMIT.alone : LIMIT.first)) { alone = 0; return leave(true, company ? 'empty' : 'never-came'); }
         const up = page.handUp();
         if (up !== null) send({ state: { hand: up, people: page.names() } });
         // A host who mutes it wants it quiet.
         if (speaking && told > 0 && page.micOn() === false) { toPage({ do: 'hush' }); }
         return;
       }
-      if (joined) { done = true; send({ status: mine ? 'left' : 'gone' }); return; }
+      if (joined) {
+        // Out for a moment only, or for good? Meet shows its own way back, so wait a little.
+        if (!mine && !out) out = t;
+        const over = page.ended ? page.ended() : '';
+        if (!mine && !over && t - out < 20000) return;
+        done = true; send({ status: mine ? why || 'left' : over || 'gone' });
+        if (!mine && recorder.state !== 'idle') recorder.finish().catch(() => {});
+        return;
+      }
       if (!plan.join) return;
       const l = page.lobby();
       if (l.stop) { done = true; return send({ status: l.stop, detail: l.text }); }

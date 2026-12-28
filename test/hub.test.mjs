@@ -106,3 +106,15 @@ test('no connection for a while, then a revoked key', async () => {
   tg.down = true; await wait(() => hub.telegram.state === 'network'); assert.equal(hub.telegram.state, 'network'); tg.down = false; assert.ok(await wait(() => hub.telegram.state === 'on', 6000));
   tg.revoked = true; assert.ok(await wait(() => hub.telegram.state === 'key', 6000)); const n = tg.calls.length; await new Promise((r) => setTimeout(r, 300)); assert.ok(tg.calls.length <= n + 1, 'it stops asking');
 });
+test('the seat after a break: a dropped connection, an app started anew, a second window', async () => {
+  const { Hub } = await import('../app/lib/hub.mjs'); const J2 = await import('../app/lib/joins.mjs');
+  const mk = () => new Hub({ jobs: { run: async () => null, busy: () => false }, uses: () => ({ sort: 'claude' }), open: () => {}, think: async () => ({}), talk: { ask: async (p, on) => on('The header is shared by all pages. '), hush() {}, close() {} }, voice: async (t) => Buffer.from(t) });
+  const j = J2.putJoin({ name: 'Break', link: 'https://meet.google.com/brk-aaaa-bbb', profile: 'Profile 2' }); const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+  const h1 = mk(); await h1.join(j); const a = h1.hello({ code: j.code, tab: 1 }); h1.events({ seat: a.seat, status: 'listening', name: 'Nova (AI)' }); await nap(30);
+  h1.events({ seat: a.seat, status: 'tab-closed' }); const b = h1.hello({ code: j.code, tab: 1, on: true, name: 'Nova (AI)' });
+  h1.events({ seat: b.seat, words: [{ key: '1', speaker: 'Ravi', text: 'Nova, which file has the header?' }] }); await nap(1500);
+  assert.ok(h1.seats.get(b.seat).orders.some((o) => o.do === 'say'), 'it answers after the break'); assert.equal(h1.view().now.status, 'listening');
+  const c = h1.hello({ code: j.code, tab: 2 }); assert.equal(c.plan.join, false); assert.ok(h1.seats.get(b.seat).brain, 'the first window keeps its seat'); h1.close();
+  const h2 = mk(); const d = h2.hello({ code: j.code, tab: 1, on: true, name: 'Nova (AI)' }); assert.equal(d.plan.join, true); await nap(30); assert.ok(h2.seats.get(d.seat).brain);
+  await h2.told({ text: 'leave', sent: Date.now() }); assert.equal(h2.seats.get(d.seat).orders.at(-1).do, 'leave'); h2.close(); J2.removeJoin(j.id);
+});

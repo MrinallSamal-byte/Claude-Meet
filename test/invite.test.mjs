@@ -29,3 +29,12 @@ test('its own voice under someone else’s name is recognised', () => {
   const mine = ['The same button is also on the contact page, so changing it here changes both.'];
   assert.equal(echo('same button is also on the contact page so changing it', mine), true); assert.equal(echo('Then change both of them please', mine), false); assert.equal(echo('yes both', mine), false);
 });
+test('the word goes to somebody else, or its name is only talked about', () => {
+  for (const s of ['Thanks Claude. Go ahead, Ravi.', 'Thanks Claude. Ravi, go ahead.', 'Good point Claude. What do you think, Ravi?', 'Okay Claude, thanks. Ravi, your turn.', 'That was Claude. Over to you, Ravi.', 'Claude is right. Ravi, what do you think?', 'Claude is right, go ahead Ravi', 'Should the page mention Claude?', 'Did you try Claude?', 'Is the model behind it Claude?', 'Who invited Claude?', 'Is Claude listening?', 'Does that work for you, or for Claude?', 'Should this page mention AI?', 'Do we need AI?', 'Let AI answer the customer emails', 'So the headline says AI, go ahead and change it', 'What is the cloud?', 'Where do we host it, AWS or Google Cloud?', 'Cloud, is that the hosting page?', 'So cloud, what do you think, Ravi, AWS or Azure?', 'move the site to a new cloud?', 'Let cloud go', 'Claude said that. Okay Meera, go ahead.']) for (const o of [up, down]) assert.equal(hear(s, o), null, s);
+});
+test('more ways to give it the word, and a name in Hindi letters', () => {
+  for (const s of ['Claude, anything to add?', 'Yes Claude, what do you want to say?', 'Claude do you want to add something?', 'Claude kuch bolna hai?']) assert.equal(hear(s, up), 'go', s);
+  for (const s of ['नोवा, आप बोलिए।', 'Novah, go ahead.']) assert.equal(hear(s, { name: 'Nova (AI)', handUp: true }), 'go', s);
+  assert.equal(hear('Claude, is the price the same everywhere', down), 'question');
+  for (const s of ['Never mind Claude', 'No thanks Claude', 'Sorry, wait', 'One second', 'Stop stop stop']) assert.equal(hear(s, { ...up, speaking: true }), 'stop', s);
+});
