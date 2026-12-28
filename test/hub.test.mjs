@@ -100,7 +100,7 @@ test('times that come while it is busy, asleep or shut out', async () => {
   const said = async (re) => { assert.ok(await wait(() => tg.sent.some((x) => re.test(x.text))), String(re)); }; await said(/all checks passed/); hub.checked = now; now += 61000; const o = opened.length; hub.clockwork(); assert.equal(opened.length, o + 1); await said(/same time/); assert.ok(j && k);
   now += 95000; hub.clockwork(); await said(/isn’t answering/);
   J.change(j.id, (x) => { x.once = now + 60000; }); now += 5 * 3600000; hub.clockwork(); await said(/I missed Weekly/);
-  for (const [what, says] of [['denied', /wasn’t let in/], ['signed-out', /isn’t signed in/], ['name', /\(AI\)/], ['check', /a person is there/], ['no-meeting', /doesn’t lead to a meeting/]]) { await hub.join(J.joins()[0]); const h = hub.hello({ code: 'aaa-bbbb-ccc' }); hub.events({ seat: h.seat, status: what }); await wait(() => says.test(tg.sent.at(-1).text)); assert.match(tg.sent.at(-1).text, says); assert.equal(hub.busy(), null); }
+  for (const [what, says] of [['denied', /wasn’t let in/], ['signed-out', /isn’t signed in/], ['name', /\(AI\)/], ['check', /a person is there/], ['no-meeting', /doesn’t lead to a meeting/]]) { const n = tg.sent.length; await hub.join(J.joins()[0]); const h = hub.hello({ code: 'aaa-bbbb-ccc' }); hub.events({ seat: h.seat, status: what }); assert.ok(await wait(() => tg.sent.slice(n).some((x) => says.test(x.text))), what); assert.equal(hub.busy(), null); }
 });
 test('no connection for a while, then a revoked key', async () => {
   tg.down = true; await wait(() => hub.telegram.state === 'network'); assert.equal(hub.telegram.state, 'network'); tg.down = false; assert.ok(await wait(() => hub.telegram.state === 'on', 6000));

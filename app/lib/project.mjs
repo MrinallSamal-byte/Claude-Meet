@@ -65,7 +65,7 @@ export async function inspect(dir) {
   if (head.code !== 0) return { ok: false, why: 'This project has no commits yet. Commit once, then try again.' };
   const branch = (await git(root, ['branch', '--show-current'])).trim();
   if (!branch) return { ok: false, why: 'This project isn’t on a branch right now. Switch to your main branch, for example with “git switch main”.' };
-  if (/^meeting\//.test(branch)) return { ok: false, why: `This folder is on ${branch}, a branch this app made. Switch back to your main branch first, for example with “git switch main”.` };
+  if (/^meeting[-/]\d{4}-/.test(branch)) return { ok: false, why: `This folder is on ${branch}, a branch this app made. Switch back to your main branch first, for example with “git switch main”.` };
   const who = [(await git(root, ['config', 'user.name'], { soft: true })).out.trim(), (await git(root, ['config', 'user.email'], { soft: true })).out.trim()];
   if (!who[0] || !who[1]) return { ok: false, why: 'Git doesn’t know your name yet. Set user.name and user.email, so the commits carry your name.' };
   const sub = path.relative(fs.realpathSync(root), fs.realpathSync(dir)).split(path.sep).join('/');
@@ -154,21 +154,28 @@ export async function changed(dir) {
   return out;
 }
 
+// A changed line may itself begin with two dashes, so only the top of a file's part names it.
 export const addedLines = (diff) => {
   const out = [];
+  let top = true;
   let file = '';
   for (const l of diff.split('\n')) {
-    if (l.startsWith('+++ ')) file = l.slice(4).replace(/^b\//, '').replace(/\t$/, '');
-    else if (l.startsWith('+')) out.push({ file, text: l.slice(1) });
+    if (l.startsWith('diff --git ')) top = true;
+    else if (l.startsWith('@@')) top = false;
+    else if (top && l.startsWith('+++ ')) file = l.slice(4).replace(/^b\//, '').replace(/\t$/, '');
+    else if (!top && l.startsWith('+')) out.push({ file, text: l.slice(1) });
   }
   return out;
 };
 export const removedLines = (diff) => {
   const out = [];
+  let top = true;
   let file = '';
   for (const l of diff.split('\n')) {
-    if (l.startsWith('--- ')) file = l.slice(4).replace(/^a\//, '').replace(/\t$/, '');
-    else if (l.startsWith('-')) out.push({ file, text: l.slice(1) });
+    if (l.startsWith('diff --git ')) top = true;
+    else if (l.startsWith('@@')) top = false;
+    else if (top && l.startsWith('--- ')) file = l.slice(4).replace(/^a\//, '').replace(/\t$/, '');
+    else if (!top && l.startsWith('-')) out.push({ file, text: l.slice(1) });
   }
   return out;
 };
@@ -203,7 +210,7 @@ export async function guard(dir) {
   const diff = await git(dir, ['diff', '--cached', '--no-color', '--no-ext-diff', '--no-renames']);
   for (const l of addedLines(diff)) if (isTest(l.file) && /\b(it|test|describe)\.(skip|todo|only)\b|\bx(it|describe)\(|@(?:pytest\.mark\.skip|unittest\.skip)|t\.Skip\(|#\[ignore\]/.test(l.text)) { why.push(`It switched off a test in ${l.file}.`); break; }
   // Tests that disappeared inside a file.
-  const TEST = /\b(?:it|test)(?:\.\w+)?\s*\(|\bdef\s+test_|\bfunc\s+Test\w|#\[(?:tokio::)?test\]|@Test\b/;
+  const TEST = /(?:\b(?:it|test)|^\s*t)(?:\.\w+)?\s*\(|\bdef\s+test_|\bfunc\s+Test\w|#\[(?:tokio::)?test\]|@Test\b/;
   const n = (lines) => { const c = new Map(); for (const l of lines) if (isTest(l.file) && TEST.test(l.text)) c.set(l.file, (c.get(l.file) || 0) + 1); return c; };
   const plus = n(addedLines(diff));
   for (const [file, gone] of n(removedLines(diff))) if (gone > (plus.get(file) || 0) && !files.some((f) => f.file === file && f.how === 'D')) why.push(`It took ${gone - (plus.get(file) || 0) === 1 ? 'a test' : 'tests'} out of ${file}.`);

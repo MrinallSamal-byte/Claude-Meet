@@ -278,7 +278,9 @@ export async function build(m, projectDir, { say = nothing, signal, use, wish = 
   if (resume) for (const i of items) { const r = run.items[i.id]; if (r && ['question', 'held', 'broke', 'held-up'].includes(r.state) && (r.state === 'held-up' || !!i.anyway && (r.twice || r.ask) || !!i.again && i.again !== r.again || (i.answer || '') !== (r.answer || '') || (i.whereAnswer || '') !== (r.whereAnswer || ''))) delete run.items[i.id]; }
   if (!resume) {
     const date = (m.timeline.startedAt || new Date().toISOString()).slice(0, 10);
-    let branch = `meeting/${date}-${slug(m.timeline.title)}`;
+    // A branch that is itself called "meeting" leaves no room for "meeting/…".
+    const taken = (await git(project.root, ['rev-parse', '--verify', '--quiet', 'refs/heads/meeting'], { soft: true })).code === 0;
+    let branch = `meeting${taken ? '-' : '/'}${date}-${slug(m.timeline.title)}`;
     for (let n = 2; (await git(project.root, ['rev-parse', '--verify', '--quiet', 'refs/heads/' + branch], { soft: true })).code === 0; n++) branch = branch.replace(/(?:~\d+|-v\d+)?$/, '-v' + n);
     const before = over && !fresh ? Object.fromEntries(Object.entries(run.items).filter(([, r]) => ['done', 'already', 'merged'].includes(r.state)).map(([id, r]) => [id, r.state === 'done' ? { ...r, state: 'merged', into: run.merged.into } : r])) : {};
     run = { root: project.root, project: project.name, sub: project.sub || '', fresh: !!fresh, base: project.head, baseBranch: project.branch, branch, by: use.build, checks: project.checks, before: null, items: before, state: 'running', startedAt: new Date().toISOString(), folder: { unsaved: await git(project.root, ['status', '--porcelain']) } };

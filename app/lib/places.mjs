@@ -164,11 +164,12 @@ function hits(file, wanted) {
   const out = [];
   const want = plain(wanted);
   if (want.length < 2) return out;
-  for (let i = 0; i < file.lines.length; i++) {
-    const one = plain(file.lines[i]);
-    if (one.includes(want)) { out.push(i); continue; }
-    // Text that wraps over lines.
-    if (one && want.length > 14 && plain(file.lines.slice(i, i + 4).join(' ')).includes(want) && !plain(file.lines.slice(i + 1, i + 5).join(' ')).includes(want)) out.push(i);
+  const all = (file.plain = file.plain || file.lines.map((l) => plain(l)));
+  // Text that wraps over lines.
+  const wraps = want.length > 14 && plain(file.lines.join(' ')).includes(want);
+  for (let i = 0; i < all.length; i++) {
+    if (all[i].includes(want)) { out.push(i); continue; }
+    if (wraps && all[i] && plain(file.lines.slice(i, i + 4).join(' ')).includes(want) && !plain(file.lines.slice(i + 1, i + 5).join(' ')).includes(want)) out.push(i);
   }
   return out;
 }
@@ -183,7 +184,7 @@ export function candidates(project, item) {
   const wantPart = PARTS.filter(([re]) => re.test(part));
   const visible = [...new Set([...(place.visible || []), ...(item.earlier || []).map((e) => e.value)].filter(Boolean).map(String))].slice(0, 8);
   const region = /footer/i.test(part) ? 'footer' : /\b(header|nav|navbar|top bar)\b/i.test(part) ? 'header|nav' : null;
-  const found = new Map();
+  const list_ = [];
   const partWords = tokens(part).filter((w) => !/^(button|cta|btn|text|colou?r|big|small|top|bottom|left|right|blue|green|red)$/.test(w));
 
   const anywhere = project.anywhere || (project.anywhere = new Set(project.routes.flatMap((r) => [...r.files])));
@@ -192,15 +193,19 @@ export function candidates(project, item) {
     const reachable = inPage.has(file.name);
     // Data files are often read in ways no import shows. They count as neither here nor there.
     const known = anywhere.has(file.name);
+    const found = new Map(); // line number → what speaks for it
     const note = (i, add, why) => {
-      const k = [...found.keys()].find((x) => x.file === file.name && Math.abs(x.line - i) <= 2);
-      const c = k ? found.get(k) : { file: file.name, line: i, text: file.lines[i].trim().slice(0, 200), score: 0, why: [] };
-      if (!k) found.set({ file: file.name, line: i }, c);
+      const k = [i, i - 1, i - 2, i + 1, i + 2].find((x) => found.has(x));
+      const c = k !== undefined ? found.get(k) : { file: file.name, line: i, text: file.lines[i].trim().slice(0, 200), score: 0, why: [] };
+      if (k === undefined) found.set(i, c);
       if (!c.why.includes(why)) { c.score += add; c.why.push(why); }
     };
     for (const v of visible) for (const i of hits(file, v)) note(i, 5, `shows “${v}”`);
     if (!visible.length && (reachable || !pages.length)) for (const [, re] of wantPart) file.lines.forEach((l, i) => { if (re.test(l)) note(i, 2, 'is that kind of element'); });
-    for (const [k, c] of found) if (k.file === file.name) {
+    // The same words on a hundred lines say little, so a file gives its first forty.
+    for (const [line, c] of [...found].slice(0, 40)) {
+      const k = { line };
+      list_.push(c);
       const around = file.lines.slice(Math.max(0, k.line - 4), k.line + 3).join('\n');
       if (visible.length && wantPart.some(([, re]) => re.test(around))) { c.score += 2; c.why.push('is that kind of element'); }
       if (pages.length) { if (reachable) { c.score += 4; c.why.push('is on that page'); } else if (known) c.score -= 4; else { const used = file.kind === 'text' ? usedBy(project, { file: file.name, line: k.line + 1 }) : []; if (used.some((u) => inPage.has(u.file))) { c.score += 4; c.why.push('is on that page'); } } }
@@ -211,7 +216,7 @@ export function candidates(project, item) {
       if (more) { c.score += Math.min(2, more); c.why.push('matches the description'); }
     }
   }
-  const list = [...found.values()].filter((c) => c.score > 2).sort((a, b) => b.score - a.score).slice(0, 8).map((c) => { const at = { ...c, line: c.line + 1 }; const used = usedBy(project, at); return { ...at, shows_on: [...new Set([c.file, ...used.map((u) => u.file)].flatMap((f) => showsOn(project, f)))], used, styles: [at, ...used].flatMap((x) => stylesFor(project, x)).slice(0, 8) }; });
+  const list = list_.filter((c) => c.score > 2).sort((a, b) => b.score - a.score).slice(0, 8).map((c) => { const at = { ...c, line: c.line + 1 }; const used = usedBy(project, at); return { ...at, shows_on: [...new Set([c.file, ...used.map((u) => u.file)].flatMap((f) => showsOn(project, f)))], used, styles: [at, ...used].flatMap((x) => stylesFor(project, x)).slice(0, 8) }; });
   const close = list.filter((c) => c.score > (list[0] ? list[0].score : 0) - 2);
   return { pages: pages.map((p) => p.route), pageSure: sure, list, sure: list.length > 0 && close.length === 1 && list[0].score >= 5, close };
 }
@@ -224,8 +229,12 @@ function usedBy(project, c) {
   const key = /^\s*["']?([A-Za-z_][\w.-]*)["']?\s*:/.exec(file.lines[c.line - 1]);
   if (!key || (file.kind !== 'text' && !/^(const|export|module)/m.test(file.text))) return [];
   const re = new RegExp(`(?:[.[]['"\`]?|{{\\s*|['"\`.])${key[1].replace(/[.\-]/g, '\\$&')}(?:['"\`\\])}\\s,;]|$)`);
+  const memo = (project.used = project.used || new Map());
+  const id = `${file.kind === 'text' ? '' : c.file}\0${key[1]}`; // a data file is never one of the readers
+  if (memo.has(id)) return memo.get(id);
   const out = [];
-  for (const f of project.files.values()) { if (f.kind !== 'code' || f.test || f === file) continue; f.lines.forEach((l, i) => { if (out.length < 6 && re.test(l) && /[<{(]/.test(l) && !/^\s*(import|export (const|function))\b/.test(l)) out.push({ file: f.name, line: i + 1, text: l.trim().slice(0, 200) }); }); }
+  memo.set(id, out);
+  for (const f of project.files.values()) { if (out.length >= 6) break; if (f.kind !== 'code' || f.test || f === file || !f.text.includes(key[1])) continue; f.lines.forEach((l, i) => { if (out.length < 6 && re.test(l) && /[<{(]/.test(l) && !/^\s*(import|export (const|function))\b/.test(l)) out.push({ file: f.name, line: i + 1, text: l.trim().slice(0, 200) }); }); }
   return out;
 }
 
