@@ -25,6 +25,8 @@ export const words = (v) => [...new Set(plain(v).split(/[\s/]+/).map((w) => w.re
 // "delivery" should meet "deliveries", "price" should meet "pricing".
 const stem = (w) => (/\d|^#/.test(w) ? w : w.replace(/(ies|ing|ed|es|s|y|e)$/, ''));
 
+export const roots = (v) => words(v).map(stem);
+export const matters = (text) => DECIDED.test(text) || DOUBT.test(text) || LATER.test(text) || AGAINST.test(text);
 export const orders = (text) => ORDERS.filter(([re]) => re.test(text)).map(([, why]) => why);
 
 export function findQuote(tl, line, quote) {
@@ -108,13 +110,14 @@ export function gate(tl, answer, opts = {}) {
         if (about(line.text) || item.values.some((v) => plain(line.text).includes(plain(v.value)))) return false;
         return tl.lines.slice(at + 1, tl.lines.indexOf(line)).some((l) => l.text && l.text.includes('?') && l.speaker !== line.speaker && !about(l.text) && !item.agreement.some((x) => x.line === l.id));
       };
-      const signs = item.agreement.filter((a) => a.t >= final.t && a.line !== final.id && !strays(a));
+      const robot = (name) => (tl.ai || []).includes(name);
+      const signs = item.agreement.filter((a) => a.t >= final.t && a.line !== final.id && !robot(a.speaker) && !strays(a));
       const others = signs.filter((a) => a.speaker !== final.speaker && a.speaker !== 'Unknown speaker');
       // The same person summing up or handing out the work counts when others had taken part
       // in the talk about it and nobody objected.
-      const joined = [...item.quotes, ...item.earlier, ...item.doubts, ...item.agreement].some((q) => q.speaker !== final.speaker && q.speaker !== 'Unknown speaker');
+      const joined = [...item.quotes, ...item.earlier, ...item.doubts, ...item.agreement].some((q) => q.speaker !== final.speaker && q.speaker !== 'Unknown speaker' && !robot(q.speaker));
       const summed = signs.filter((a) => a.speaker === final.speaker && ['recap', 'planned_it'].includes(a.how));
-      const closes = joined && ['recap', 'planned_it'].includes((item.agreement.find((a) => a.line === final.id) || {}).how);
+      const closes = joined && !robot(final.speaker) && ['recap', 'planned_it'].includes((item.agreement.find((a) => a.line === final.id) || {}).how);
       if (!others.length && !(joined && summed.length) && !closes) hold(speakers.size < 2 ? 'Only one person spoke, so it isn’t clear that the team agreed.' : item.agreement.some(strays) ? 'The yes may have been the answer to another question.' : 'Nothing after the last version shows that the others went along with it.');
       const lastYes = Math.max(final.t, ...signs.map((a) => a.t));
       for (const d of item.doubts) if (!d.settled || d.t > lastYes) hold(`${d.speaker} raised a doubt that wasn’t clearly settled.`, tl.byId[d.line]);
@@ -186,7 +189,7 @@ export function gate(tl, answer, opts = {}) {
   const loose = tl.lines.filter((l) => l.id && l.text && !used.has(l.id) && DECIDED.test(l.text) && words(l.text).length >= 2).slice(0, 12).map((l) => ({ line: l.id, at: clock(l.t), speaker: l.speaker, quote: l.text.slice(0, 240) }));
   const warned = tl.lines.filter((l) => l.id && l.text && orders(l.text).length).map((l) => ({ line: l.id, at: clock(l.t), speaker: l.speaker, quote: l.text.slice(0, 240), why: orders(l.text)[0] }));
   const jobs = arr(answer && answer.jobs).filter((j) => j && typeof j === 'object').slice(0, 60).map((j) => { const l = findQuote(tl, t(j.line, 12), t(j.quote, 600)); const who = t(j.who, 80); return l && t(j.what) && { what: t(j.what, 300), who: who && plain(tl.people.join(' ') + ' ' + tl.lines.map((x) => x.text || '').join(' ')).includes(plain(who)) ? who : '', when: t(j.when, 80), line: l.id, at: clock(l.t), speaker: l.speaker, quote: t(j.quote, 600) }; }).filter(Boolean);
-  return { items, jobs, loose, warned };
+  return { summary: t(answer && answer.summary, 900), items, jobs, loose, warned };
 }
 
 function settle(item) {
@@ -218,6 +221,7 @@ export function applyAnswers(items, answers = {}) {
     const a = answers[item.id];
     if (!a) return item;
     if (a.where) item = { ...item, whereAnswer: t(a.where, 600) };
+    if (a.anyway) item = { ...item, anyway: true };
     if (a.do === 'skip') return { ...item, status: item.status === 'finalized' || item.status === 'conflict' ? 'skipped' : item.status };
     if (a.do === 'build' && (item.status === 'conflict' || item.status === 'finalized')) {
       const text = t(a.text, 1500);

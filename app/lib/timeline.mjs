@@ -70,6 +70,8 @@ export function build(raw, names = {}) {
     startedAt: str(raw.startedAt, 40),
     heard: [...new Set(raw.entries.map((e) => (e && ['speech', 'chat'].includes(e.kind) ? str(e.speaker, 80).trim() : '')).filter(Boolean).map((n) => (n === 'You' && self ? self : n)))],
     people: [...new Set(lines.map((l) => l.speaker).filter((s) => s && s !== 'Unknown speaker'))],
+    // The teammate itself and other assistants. What they say is never anyone's agreement.
+    ai: [...new Set(lines.map((l) => l.speaker).filter((x) => x && (/\(\s*AI\s*\)/i.test(x) || (Array.isArray(raw.ai) && raw.ai.includes(x)))))],
     told: raw.notice && raw.notice.how ? raw.notice.how : null,
     lines,
     pictures,
@@ -99,14 +101,31 @@ export function load(file) {
   return /\.json$/i.test(file) ? JSON.parse(text) : fromText(text, title);
 }
 
-export function story(tl) {
-  return tl.lines.map((l) => {
-    const at = `[${l.approx ? '~' : ''}${clock(l.t)}]`;
-    if (l.kind === 'event') return `-- ${at} ${l.text}`;
-    if (l.kind === 'screen') return `${l.id} ${at} ${l.speaker || 'Someone'} ${l.back ? 'went back to this screen' : 'shares this screen'} (picture: ${l.id}.jpg)`;
-    const extra = l.links && l.links.length ? ` <links: ${l.links.join(' ')}>` : '';
-    return `${l.id} ${at} ${l.speaker}${l.kind === 'chat' ? ' (chat)' : l.kind === 'note' ? ' (note added after the call)' : ''}: ${l.text.replace(/\s*\n\s*/g, ' / ')}${extra}`;
+const NOISE = /^(?:(?:u+m+|u+h+|e+r+|h+m+|m+|a+h+)[\s.,…!?-]*)+$/i;
+
+// brief: for the AI. The time stands on a line of its own every two minutes instead of on
+// every line, and sounds that aren't words are left out. The line numbers stay the same.
+export function story(tl, { brief = false, only = null } = {}) {
+  let last = -1e9;
+  let gap = false;
+  return tl.lines.flatMap((l) => {
+    if (only && !only.has(l)) { gap = true; return []; }
+    if (brief && l.kind === 'speech' && NOISE.test(l.text)) return [];
+    const at = brief ? '' : `[${l.approx ? '~' : ''}${clock(l.t)}]`;
+    const out = [];
+    if (gap && brief) out.push('…');
+    gap = false;
+    if (brief && l.t - last >= 120000) { out.push(`-- ${clock(l.t)}`); last = l.t; }
+    out.push(row(l, at).replace(/  +/g, ' '));
+    return out;
   }).join('\n');
+}
+
+function row(l, at) {
+  if (l.kind === 'event') return `-- ${at} ${l.text}`;
+  if (l.kind === 'screen') return `${l.id} ${at} ${l.speaker || 'Someone'} ${l.back ? 'went back to this screen' : 'shares this screen'} (picture: ${l.id}.jpg)`;
+  const extra = l.links && l.links.length ? ` <links: ${l.links.join(' ')}>` : '';
+  return `${l.id} ${at} ${l.speaker}${l.kind === 'chat' ? ' (chat)' : l.kind === 'note' ? ' (note added after the call)' : ''}: ${l.text.replace(/\s*\n\s*/g, ' / ')}${extra}`;
 }
 
 // The picture that was on screen at a moment.

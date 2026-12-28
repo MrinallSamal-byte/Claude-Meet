@@ -3,8 +3,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ask, available, choose, EngineError } from './engines.mjs';
-import { applyAnswers, applySecondLook, gate, plain } from './gate.mjs';
+import { ask as askEngine, available, choose, EngineError } from './engines.mjs';
+import { applyAnswers, applySecondLook, gate, plain, roots } from './gate.mjs';
 import * as P from './prompts.mjs';
 import { candidates, confirm, map, readProject } from './places.mjs';
 import { addedLines, changed, closeCopy, git, guard, inspect, openCopy, removedLines, runCheck, tidy } from './project.mjs';
@@ -18,6 +18,27 @@ function writeJson(f, v) {
   fs.renameSync(f + '.part', f);
 }
 export const settings = () => ({ engine: 'claude', auditor: null, secondLook: true, terms: [], projects: [], models: {}, ...readJson(path.join(home(), 'settings.json'), {}) });
+
+// Corrections the person made once, so that they never have to make them twice: names as
+// captions show them, and what people here mean by "the pricing page". Kept on this computer.
+export const remembered = () => ({ names: {}, places: [], ...readJson(path.join(home(), 'remembered.json'), {}) });
+export function remember({ names = {}, place } = {}) {
+  const r = remembered();
+  for (const [k, v] of Object.entries(names)) if (k !== v) r.names[k] = v; else delete r.names[k];
+  if (place && place.words && place.where) r.places = [...r.places.filter((p) => !(p.project === place.project && plain(p.words) === plain(place.words))), { ...place, at: new Date().toISOString().slice(0, 10) }].slice(-200);
+  writeJson(path.join(home(), 'remembered.json'), r);
+}
+export function forget({ name, place } = {}) {
+  const r = remembered();
+  if (name !== undefined) delete r.names[name];
+  if (place) r.places = r.places.filter((p) => !(p.project === place.project && p.words === place.words));
+  writeJson(path.join(home(), 'remembered.json'), r);
+}
+
+// What each AI program last said about the plan's limit. Nothing is guessed.
+export const limits = () => readJson(path.join(home(), 'limits.json'), {});
+function noteLimit(id, v) { const all = limits(); if (v) all[id] = { ...v, at: Date.now() }; else delete all[id]; writeJson(path.join(home(), 'limits.json'), all); }
+
 export const saveSettings = (s) => writeJson(path.join(home(), 'settings.json'), { ...settings(), ...s });
 
 export class Meeting {
@@ -25,7 +46,7 @@ export class Meeting {
   file(name) { return path.join(this.dir, name); }
   get timeline() { return (this._tl = this._tl || buildTimeline(readJson(this.file('meeting.json')), this.names)); }
   // Corrected or joined speaker names: { 'as shown in Meet': 'real name' }
-  get names() { return readJson(this.file('names.json'), {}); }
+  get names() { const own = readJson(this.file('names.json')); return own || Object.fromEntries(Object.entries(remembered().names).filter(([k]) => (readJson(this.file('meeting.json'), {}).entries || []).some((e) => e && e.speaker === k))); }
   set names(v) {
     writeJson(this.file('names.json'), v);
     this._tl = null;
@@ -51,6 +72,12 @@ export class Meeting {
   static list() {
     try { return fs.readdirSync(path.join(home(), 'meetings')).filter((d) => fs.existsSync(path.join(home(), 'meetings', d, 'meeting.json'))).map((d) => new Meeting(d)); } catch { return []; }
   }
+  // Tokens used so far, step by step, as the AI program reported them.
+  get used() { return readJson(this.file('used.json'), []); }
+  spend(step, id, u) { writeJson(this.file('used.json'), [...this.used, { step, by: id, in: u.in || 0, cached: u.cached || 0, out: u.out || 0, known: !!u.known, at: new Date().toISOString() }].slice(-500)); }
+  // Documents and diagrams made on request.
+  get made() { return readJson(this.file('made.json'), []); }
+  set made(v) { writeJson(this.file('made.json'), v); }
   shots() { return (this.run && this.run.shots) || []; }
   shotData(name) { try { return 'data:image/png;base64,' + fs.readFileSync(path.join(this.file('shots'), path.basename(name))).toString('base64'); } catch { return ''; } }
   remove() { fs.rmSync(this.dir, { recursive: true, force: true }); }
@@ -64,6 +91,16 @@ export class Meeting {
 
 const temp = (name) => fs.mkdtempSync(path.join(os.tmpdir(), `teammate-${name}-`));
 const nothing = () => {};
+
+export const askFor = (...a) => ask(...a);
+async function ask(m, id, step, job, wish) {
+  try {
+    return await askEngine(id, step, { ...job, used: (u) => { m.spend(step, id, u); if (u.near) noteLimit(id, u.near); } }, wish);
+  } catch (e) {
+    if (e.kind === 'limit') noteLimit(id, { ...(limits()[id] || {}), status: 'rejected' });
+    throw e;
+  }
+}
 
 export async function engines(wish = settings()) {
   const list = await available();
@@ -98,13 +135,13 @@ export async function sort(m, { say = nothing, signal, use, wish = settings() } 
   try {
     const pics = m.pictures(dir);
     say('Reading the meeting from start to end');
-    const first = await ask(use.sort, 'sort', { prompt: P.sortPrompt(tl, pics.length > 0, wish.terms, older), schema: P.TOPICS, cwd: dir, look: pics.length > 0, signal }, wish);
+    const first = await ask(m, use.sort, 'sort', { prompt: P.sortPrompt(tl, pics.length > 0, wish.terms, older), schema: P.TOPICS, cwd: dir, look: pics.length > 0, signal }, wish);
     let result = gate(tl, first, wish);
     let second = 'off';
     if (wish.secondLook !== false && result.items.length) {
       say('Taking a second look for changed minds');
       try {
-        const look = await ask(use.check, 'check', { prompt: P.checkPrompt(tl, result.items), schema: P.CHECKS, cwd: dir, look: pics.length > 0, signal }, wish);
+        const look = await ask(m, use.check, 'check', { prompt: P.checkPrompt(tl, result.items), schema: P.CHECKS, cwd: dir, look: pics.length > 0, signal }, wish);
         result = applySecondLook(result, tl, look);
         second = 'done';
       } catch (e) { if (e.kind === 'stopped') throw e; second = e.message; }
@@ -137,16 +174,36 @@ export async function locate(m, projectDir, { say = nothing, signal, use, wish =
     fs.mkdirSync(path.dirname(at), { recursive: true });
     await git(project.root, ['worktree', 'add', '--force', '--detach', at, project.head]);
     const site = await readProject(at);
-    const guesses = Object.fromEntries(todo.map((i) => [i.id, candidates(site, i)]));
+    const known = remembered().places.filter((p) => p.project === project.root);
+    const nick = (i) => known.find((k) => [i.place.page, i.place.words].some((w) => w && plain(w) === plain(k.words)));
+    const guesses = Object.fromEntries(todo.map((i) => { const k = nick(i); return [i.id, candidates(site, k ? { ...i, place: { ...i.place, page: k.where } } : i)]; }));
     const hints = Object.fromEntries(todo.map((i) => [i.id, { pages: guesses[i.id].pages, places: guesses[i.id].list.slice(0, 5).map((c) => ({ file: c.file, line: c.line, code: c.text, why: c.why.join(', '), also_on: c.shows_on.length > 1 ? c.shows_on.slice(0, 8) : undefined, styles: c.styles.length ? c.styles.map((x) => `${x.file}:${x.line} ${x.text}`) : undefined })) }]));
     const files = m.pictures(pics);
     say(`Finding the place for ${todo.length === 1 ? 'one change' : todo.length + ' changes'}`);
-    const answer = await ask(use.build, 'locate', { prompt: P.locatePrompt(todo.map((i) => ({ ...i, change: i.whereAnswer ? `${i.change} (The owner says where: ${i.whereAnswer})` : i.change, pictures: files.filter((f) => i.screens.includes(path.parse(f).name)) })), map(site), hints), schema: P.LOCATE, cwd: at, folders: files.length ? [pics] : [], look: true, signal, about: { items: todo, guesses } }, wish);
+    const answer = await ask(m, use.build, 'locate', { prompt: P.locatePrompt(todo.map((i) => ({ ...i, change: i.whereAnswer ? `${i.change} (The owner says where: ${i.whereAnswer})` : i.change, pictures: files.filter((f) => i.screens.includes(path.parse(f).name)) })), map(site), hints, known), schema: P.LOCATE, cwd: at, folders: files.length ? [pics] : [], look: true, signal, about: { items: todo, guesses } }, wish);
     if ((await changed(at)).length) throw new EngineError('failed', 'The project was changed while only looking for places. That copy was thrown away.');
-    for (const i of todo) old.items[i.id] = { ...judge(site, i, guesses[i.id], (answer.items || []).find((x) => x && x.id === i.id)), change: i.change, whereAnswer: i.whereAnswer };
+    for (const i of todo) old.items[i.id] = { ...judge(site, i, guesses[i.id], (answer.items || []).find((x) => x && x.id === i.id)), twin: await twin(project, i), change: i.change, whereAnswer: i.whereAnswer };
     m.places = old;
     return old;
   } finally { await closeCopy(project.root, at); fs.rmSync(pics, { recursive: true, force: true }); }
+}
+
+// Someone may have made the same change on another branch of this project already.
+async function twin(project, item) {
+  const list = (await git(project.root, ['for-each-ref', '--no-merged', project.head, '--sort=-committerdate', '--count=20', '--format=%(refname:short)', 'refs/heads'], { soft: true })).out.split('\n').filter(Boolean);
+  const values = item.values.map((v) => v.value).filter((v) => tight(v).length > 2);
+  const mine = roots(item.title);
+  for (const branch of list) {
+    const d = await git(project.root, ['diff', '--no-color', '--no-ext-diff', '--no-renames', `${project.head}...${branch}`], { soft: true });
+    if (d.code !== 0 || d.out.length > 3e6) continue;
+    const added = addedLines(d.out);
+    if (values.length && values.every((v) => holdsValue(added, v))) { const l = added.find((x) => holdsValue([x], values[0])); return { branch, file: l.file, line: l.text.trim().slice(0, 200) }; }
+    if (values.length || mine.length < 2) continue;
+    const said = (await git(project.root, ['log', '-n', '60', '--format=%s', `${project.head}..${branch}`], { soft: true })).out.split('\n');
+    const s = said.find((x) => { const w = roots(x); return mine.every((r) => w.includes(r)); });
+    if (s) return { branch, commit: s.slice(0, 160) };
+  }
+  return null;
 }
 
 // The AI's place counts only when the code bears it out and the plain search doesn't point
@@ -158,6 +215,8 @@ export function judge(site, item, guess, said) {
   if (said) {
     out.how = oneLine(said.how || '', 400);
     out.places = (Array.isArray(said.places) ? said.places : []).slice(0, 20).map((p) => confirm(site, p)).filter(Boolean);
+    const a = said.already && said.already.done ? confirm(site, { file: said.already.file, line_text: said.already.line_text, what: 'already there' }) : null;
+    if (a && item.values.every((v) => holdsValue([{ text: a.text }, ...a.around.map((text) => ({ text }))], v.value))) { out.already = { file: a.file, line: a.line, text: a.text }; if (!out.places.length) out.places = [a]; return out; }
     if (!said.sure) ask(oneLine(said.question || `Where does this belong: ${item.change}`, 400), (Array.isArray(said.options) ? said.options : []).map((o) => oneLine(o, 160)));
   }
   if (!out.places.length) ask(guess.list.length ? 'The exact place wasn’t found. Is it one of these?' : 'The place for this wasn’t found in the project. Where is it?', guess.list.slice(0, 5).map(name));
@@ -189,7 +248,7 @@ export async function build(m, projectDir, { say = nothing, signal, use, wish = 
   // Go on where a limit or a stop left off, or add newly answered items to the same branch.
   const tip = run ? await git(project.root, ['rev-parse', '--verify', '--quiet', 'refs/heads/' + run.branch], { soft: true }) : null;
   const resume = run && run.root === project.root && tip.code === 0 && (run.state !== 'built' || run.head === tip.out.trim());
-  if (resume) for (const i of items) { const r = run.items[i.id]; if (r && ['question', 'held', 'broke'].includes(r.state) && ((i.answer || '') !== (r.answer || '') || (i.whereAnswer || '') !== (r.whereAnswer || ''))) delete run.items[i.id]; }
+  if (resume) for (const i of items) { const r = run.items[i.id]; if (r && ['question', 'held', 'broke'].includes(r.state) && (!!i.anyway && r.twice || (i.answer || '') !== (r.answer || '') || (i.whereAnswer || '') !== (r.whereAnswer || ''))) delete run.items[i.id]; }
   if (!resume) {
     const date = (m.timeline.startedAt || new Date().toISOString()).slice(0, 10);
     let branch = `meeting/${date}-${slug(m.timeline.title)}`;
@@ -223,8 +282,10 @@ export async function build(m, projectDir, { say = nothing, signal, use, wish = 
       if (done && done.state !== 'waiting') continue;
       run.items[item.id] = { state: 'waiting' };
       if (item.where && item.where.question) { run.items[item.id] = { state: 'question', place: true, question: item.where.question, options: item.where.options, answer: item.answer, whereAnswer: item.whereAnswer }; save(); continue; }
+      if (item.where && item.where.already) { const a = item.where.already; run.items[item.id] = { state: 'already', summary: `It’s already in the code: ${a.file}, line ${a.line}.`, answer: item.answer, whereAnswer: item.whereAnswer }; save(); continue; }
+      if (item.where && item.where.twin && !item.anyway) { const t = item.where.twin; run.items[item.id] = { state: 'question', twice: true, question: `A change like this is already on your branch ${t.branch}${t.file ? ` (${t.file})` : `: “${t.commit}”`}. Build it here too?`, options: ['Build it here too'], answer: item.answer, whereAnswer: item.whereAnswer }; save(); continue; }
       say(`Change ${n + 1} of ${items.length}: ${item.title}`);
-      run.items[item.id] = { ...(await one(item, project, run, at, m.pictures(pics, item.screens), use.build, { say, signal, wish })), answer: item.answer, whereAnswer: item.whereAnswer };
+      run.items[item.id] = { ...(await one(m, item, project, run, at, m.pictures(pics, item.screens), use.build, { say, signal, wish })), answer: item.answer, whereAnswer: item.whereAnswer };
       save();
     }
     run.state = 'built';
@@ -253,10 +314,10 @@ async function settle(at) {
   await tidy(at);
 }
 
-async function one(item, project, run, at, pics, engine, { say, signal, wish }) {
+async function one(m, item, project, run, at, pics, engine, { say, signal, wish }) {
   const folders = pics.length ? [path.dirname(pics[0])] : [];
   const head = await git(at, ['rev-parse', 'HEAD']);
-  const go = (prompt) => ask(engine, 'build', { prompt, schema: P.BUILT, cwd: at, folders, edit: true, signal, about: item }, wish);
+  const go = (prompt) => ask(m, engine, 'build', { prompt, schema: P.BUILT, cwd: at, folders, edit: true, signal, about: item }, wish);
   const moved = async () => (await git(at, ['rev-parse', 'HEAD'])) !== head || (await git(at, ['branch', '--show-current'])) !== run.branch;
   let said = await go(P.buildPrompt(item, project, pics));
   if (await moved()) { await git(at, ['checkout', '-f', run.branch], { soft: true }); await git(at, ['reset', '--hard', head]); return { state: 'held', why: ['It used Git by itself, so the change was thrown away.'] }; }
@@ -294,11 +355,114 @@ async function one(item, project, run, at, pics, engine, { say, signal, wish }) 
   const checks = Object.fromEntries(Object.entries(after).map(([k, v]) => [k, { ok: v.ok, seconds: v.seconds, before: run.before[k].ok }]));
   if (bad.length) { const tail = after[bad[0]].tail; await undo(at); return { state: 'broke', failed: bad, tail: tail.slice(-3000), patch: g.diff.slice(0, 200000), checks }; }
   const first = item.quotes[0] || item.agreement[0];
-  const body = [item.change !== item.title ? item.change : '', first ? `${item.answered ? 'Talked about' : 'Agreed'} in the meeting at ${first.at}: ${first.speaker}, “${oneLine(first.quote, 160)}”` : '', item.answered ? 'Decided on the review page.' : ''].filter(Boolean).join('\n\n');
-  await git(at, ['commit', '--no-verify', '--quiet', '-m', oneLine(item.title, 68), '-m', body]);
+  const body = item.adjust ? oneLine(`Adjusted on the review page: ${item.adjust}`, 400) : [item.change !== item.title ? item.change : '', first ? `${item.answered ? 'Talked about' : 'Agreed'} in the meeting at ${first.at}: ${first.speaker}, “${oneLine(first.quote, 160)}”` : '', item.answered ? 'Decided on the review page.' : ''].filter(Boolean).join('\n\n');
+  await git(at, ['commit', '--no-verify', '--quiet', '-m', oneLine((item.adjust ? 'Adjust: ' : '') + item.title, 68), '-m', body]);
   await tidy(at);
-  return { state: 'done', commit: await git(at, ['rev-parse', 'HEAD']), files: g.files.map((f) => f.file), summary: oneLine(said.summary, 400), repaired, checks };
+  return { state: 'done', commit: await git(at, ['rev-parse', 'HEAD']), files: g.files.map((f) => f.file), summary: oneLine(said.summary, 400), affects: oneLine(said.affects || '', 300), repaired, checks };
 }
+
+
+// Keep, undo or adjust one change after the build. Undoing takes only that change off the
+// branch, by a new commit, so nothing is lost. Adjusting goes through the same tests and audit.
+async function onBranch(m, fn) {
+  const run = m.run;
+  if (!run || run.state !== 'built') throw new EngineError('order', 'Build the changes first.');
+  const tip = (await git(run.root, ['rev-parse', '--verify', '--quiet', 'refs/heads/' + run.branch], { soft: true })).out.trim();
+  if (tip !== run.head) throw new EngineError('moved', `The branch ${run.branch} was changed outside this app, so this app leaves it alone.`);
+  const at = path.join(home(), 'work', m.id, run.project);
+  try { await closeCopy(run.root, at); await openCopy(run.root, at, run.branch, run.base); return await fn(run, at); } finally { await closeCopy(run.root, at); }
+}
+
+export function keep(m, id, yes = true) {
+  const run = m.run;
+  if (!run || !run.items[id] || run.items[id].state !== 'done') throw new EngineError('order', 'This change isn’t on the branch.');
+  run.items[id].kept = !!yes;
+  m.run = run;
+}
+
+export async function takeOut(m, id, { say = nothing, signal } = {}) {
+  await onBranch(m, async (run, at) => {
+    const it = run.items[id];
+    const item = plan(m).find((i) => i.id === id);
+    if (!it || it.state !== 'done' || !item) throw new EngineError('order', 'This change isn’t on the branch.');
+    say(`Taking out: ${item.title}`);
+    for (const c of commitsOf(it).reverse()) {
+      const r = await git(at, ['revert', '--no-commit', c], { soft: true });
+      if (r.code !== 0) { await git(at, ['revert', '--quit'], { soft: true }); await undo(at); throw new EngineError('tied', 'Another change was made on top of this one, so it can’t be taken out alone. Take the other one out first, or adjust this one.'); }
+    }
+    for (const c of run.checks) {
+      if (run.before && !run.before[c.name].ok) continue;
+      say(`Running ${c.name} without it`);
+      const r = await runCheck(at, c.cmd, { signal });
+      await settle(at);
+      if (!r.ok) { await undo(at); throw new EngineError(r.why === 'stopped' ? 'stopped' : 'tied', r.why === 'stopped' ? 'Stopped.' : `Without this change ${c.name} fails, because another change needs it. It’s still on the branch.`); }
+    }
+    await git(at, ['commit', '--no-verify', '--quiet', '--allow-empty', '-m', oneLine('Take out: ' + item.title, 68), '-m', 'Undone on the review page.']);
+    const head = await git(at, ['rev-parse', 'HEAD']);
+    run.items[id] = { ...it, state: 'undone', undoneBy: head, kept: false, audited: run.audit && run.audit.items[id] };
+    run.extra = [...(run.extra || []), ...commitsOf(it), head];
+    run.head = head;
+    run.shots = null;
+    // The rest of the audit still holds. This one is now something that must not be there.
+    if (run.audit) {
+      delete run.audit.items[id];
+      const now = addedLines(await git(run.root, ['diff', '--no-color', '--no-ext-diff', '--no-renames', run.base, head]));
+      const left = item.values.filter((v) => tight(v.value).length > 2 && holdsValue(now, v.value) && !plan(m).some((o) => o.id !== id && run.items[o.id] && run.items[o.id].state === 'done' && o.values.some((x) => tight(x.value).includes(tight(v.value)))));
+      run.audit.left[id] = { ok: !left.length, notes: left.map((v) => `“${v.value}” is still in the new code.`) };
+      run.audit.clean = tidyUp(run.audit);
+    }
+    m.run = run;
+  });
+}
+
+// Puts back what was taken out, exactly as it was, with no AI needed.
+export async function bringBack(m, id, { say = nothing } = {}) {
+  await onBranch(m, async (run, at) => {
+    const it = run.items[id];
+    if (!it || it.state !== 'undone') throw new EngineError('order', 'This change wasn’t taken out.');
+    say('Putting it back');
+    const r = await git(at, ['revert', '--no-commit', it.undoneBy], { soft: true });
+    if (r.code !== 0) { await undo(at); throw new EngineError('tied', 'The same lines were changed since, so it can’t be put back by itself.'); }
+    await git(at, ['commit', '--no-verify', '--quiet', '--allow-empty', '-m', oneLine('Put back: ' + (plan(m).find((i) => i.id === id) || {}).title, 68), '-m', 'Decided on the review page.']);
+    const head = await git(at, ['rev-parse', 'HEAD']);
+    const { audited, undoneBy, ...rest } = it;
+    run.items[id] = { ...rest, state: 'done' };
+    run.extra = [...(run.extra || []), head];
+    run.head = head;
+    run.shots = null;
+    if (run.audit) { delete run.audit.left[id]; run.audit.items[id] = audited || { ok: false, notes: ['Not reviewed yet.'], line: null }; run.audit.clean = tidyUp(run.audit); }
+    m.run = run;
+  });
+}
+
+export async function adjust(m, id, text, { say = nothing, signal, use, wish = settings() } = {}) {
+  const want = String(text || '').trim().slice(0, 600);
+  if (!want) throw new EngineError('empty', 'Say what should be different.');
+  use = use || (await engines(wish)).use;
+  const pics = temp('screens');
+  try {
+    await onBranch(m, async (run, at) => {
+      const it = run.items[id];
+      const base = plan(m).find((i) => i.id === id);
+      if (!it || it.state !== 'done' || !base) throw new EngineError('order', 'This change isn’t on the branch.');
+      const project = { ...(await inspect(run.root)), checks: run.checks };
+      const item = { ...base, adjust: want, where: m.places && m.places.items[id] };
+      say(`Adjusting: ${base.title}`);
+      const r = await one(m, item, project, run, at, m.pictures(pics, base.screens), use.build, { say, signal, wish });
+      if (r.state !== 'done') throw new EngineError('adjust', r.state === 'broke' ? `That broke ${r.failed.join(' and ')}, so the change stays as it was.` : r.state === 'held' ? `That was held back, so the change stays as it was. ${r.why.join(' ')}` : r.state === 'already' ? 'It already is like that.' : r.question);
+      const from = run.head;
+      run.items[id] = { ...it, commit: r.commit, commits: [...commitsOf(it), r.commit], files: [...new Set([...it.files, ...r.files])], summary: r.summary, affects: r.affects || it.affects, adjusts: [...(it.adjusts || []), want], checks: r.checks, kept: false };
+      run.head = r.commit;
+      run.shots = null;
+      run.adjusted = { id, from };
+      m.run = run;
+    });
+  } finally { fs.rmSync(pics, { recursive: true, force: true }); }
+  return audit(m, { say, signal, use, wish, only: id });
+}
+
+const commitsOf = (r) => [...(r.commits || [r.commit])];
+const tidyUp = (a) => !a.reviewError && !a.branch.length && !a.extras.length && Object.values(a.items).every((i) => i.ok) && Object.values(a.left).every((i) => i.ok);
 
 const tight = (v) => plain(v).replace(/&#8377;|&#x20b9;|\\u20b9/gi, '₹').replace(/[\s,'"]/g, '');
 const holdsValue = (lines, value) => {
@@ -310,12 +474,13 @@ const holdsValue = (lines, value) => {
 
 // Checks the finished branch against the decisions, twice: with plain code here, and with a
 // fresh AI run that never sees what the builder said about its own work.
-export async function audit(m, { say = nothing, signal, use, wish = settings() } = {}) {
+export async function audit(m, { say = nothing, signal, use, wish = settings(), only = null } = {}) {
   const run = m.run;
+  if (only && !(run && run.audit)) only = null;
   if (!run || run.state !== 'built') throw new EngineError('order', 'Build the changes first.');
   use = use || (await engines(wish)).use;
   const places = m.places;
-  const all = plan(m).map((i) => ({ ...i, where: places && places.items[i.id] }));
+  const all = plan(m).map((i) => ({ ...i, where: places && places.items[i.id], adjusts: run && run.items[i.id] && run.items[i.id].adjusts }));
   const built = all.filter((i) => run.items[i.id] && run.items[i.id].state === 'done');
   const left = all.filter((i) => ['deferred', 'rejected', 'brainstorm', 'conflict', 'skipped'].includes(i.status) || (i.status === 'finalized' && run.items[i.id] && !['done', 'already'].includes(run.items[i.id].state)));
   const root = run.root;
@@ -323,15 +488,16 @@ export async function audit(m, { say = nothing, signal, use, wish = settings() }
   const added = addedLines(diff);
   const removed = removedLines(diff);
   const facts = { items: {}, left: {}, branch: [] };
+  const asked = only ? built.filter((i) => i.id === only) : built;
 
   say('Comparing the code with the decision list');
   for (const item of built) {
-    const d = await git(root, ['diff', '--no-color', '--no-ext-diff', '--no-renames', run.items[item.id].commit + '^', run.items[item.id].commit]);
+    const d = (await Promise.all(commitsOf(run.items[item.id]).map((c) => git(root, ['diff', '--no-color', '--no-ext-diff', '--no-renames', c + '^', c])))).join('\n');
     const mine = addedLines(d);
     const problems = [];
     if (!mine.length && !removedLines(d).length) problems.push('Its commit is empty.');
     const current = added.filter((l) => l.text.trim());
-    for (const v of item.values) if (!holdsValue(mine, v.value) && !holdsValue(current, v.value)) problems.push(`“${v.value}” isn’t in the changed code.`);
+    if (!item.adjusts) for (const v of item.values) if (!holdsValue(mine, v.value) && !holdsValue(current, v.value)) problems.push(`“${v.value}” isn’t in the changed code.`);
     for (const e of item.earlier) if (e.value && !item.values.some((v) => tight(v.value).includes(tight(e.value))) && tight(e.value).length > 1 && holdsValue(mine, e.value) && !removed.some((r) => tight(r.text).includes(tight(e.value)))) problems.push(`The older version “${e.value}” is in the new code.`);
     // Right change, wrong place is still wrong.
     const files = run.items[item.id].files;
@@ -347,24 +513,25 @@ export async function audit(m, { say = nothing, signal, use, wish = settings() }
   }
   // Nothing outside the branch may have moved.
   const commits = (await git(root, ['rev-list', '--reverse', `${run.base}..${run.branch}`])).split('\n').filter(Boolean);
-  const known = built.map((i) => run.items[i.id].commit);
-  if (commits.some((c) => !known.includes(c))) facts.branch.push('The branch holds a commit that belongs to no decision.');
+  const known = built.flatMap((i) => commitsOf(run.items[i.id]));
+  if (commits.some((c) => !known.includes(c) && !(run.extra || []).includes(c))) facts.branch.push('The branch holds a commit that belongs to no decision.');
   if (known.some((c) => !commits.includes(c))) facts.branch.push('A commit for a decision is missing from the branch.');
   const now = await git(root, ['rev-parse', '--verify', '--quiet', 'refs/heads/' + run.baseBranch], { soft: true });
   if (now.code === 0 && now.out.trim() !== run.base) facts.branch.push(`${run.baseBranch} has moved since the build began. This app doesn’t move it, so someone committed or pulled.`);
 
   let review = null;
   let reviewError = null;
-  if (built.length || diff) {
+  if (asked.length || (!only && diff)) {
     const at = path.join(home(), 'work', m.id, 'audit');
     try {
       say('Asking a fresh reviewer to compare them too');
       await closeCopy(root, at);
       fs.mkdirSync(path.dirname(at), { recursive: true });
       await git(root, ['worktree', 'add', '--force', '--detach', at, run.head]);
-      const shown = diff.length > 400000 ? diff.slice(0, 400000) + '\n[the rest of the diff was too long to show]' : diff;
-      if (shown !== diff) facts.branch.push('The change is very large, so the reviewer saw only the first part of it.');
-      review = await ask(use.audit, 'audit', { prompt: P.auditPrompt(built, left, shown), schema: P.AUDIT, cwd: at, look: true, signal, about: { built, left, added } }, wish);
+      const seen = only ? await git(root, ['diff', '--no-color', '--no-ext-diff', '--no-renames', run.base, run.head, '--', ...run.items[only].files]) : diff;
+      const shown = seen.length > 400000 ? seen.slice(0, 400000) + '\n[the rest of the diff was too long to show]' : seen;
+      if (shown !== seen) facts.branch.push('The change is very large, so the reviewer saw only the first part of it.');
+      review = await ask(m, use.audit, 'audit', { prompt: P.auditPrompt(asked, left, shown), schema: P.AUDIT, cwd: at, look: true, signal, about: { built: asked, left, added } }, wish);
       if ((await changed(at)).length) facts.branch.push('The reviewer changed files in its own copy. That copy was thrown away.');
     } catch (e) { if (e.kind === 'stopped') throw e; reviewError = { kind: e.kind || 'failed', message: e.message }; } finally { await closeCopy(root, at); }
   }
@@ -373,6 +540,7 @@ export async function audit(m, { say = nothing, signal, use, wish = settings() }
 
   const out = { items: {}, left: {}, extras: [], branch: facts.branch, reviewer: use.audit, builder: run.by, reviewError, at: new Date().toISOString() };
   for (const item of built) {
+    if (only && item.id !== only && run.audit.items[item.id]) { out.items[item.id] = run.audit.items[item.id]; continue; }
     const r = said('items', item.id);
     const notes = [...facts.items[item.id]];
     if (r && r.verdict !== 'done') notes.push(`Reviewer: ${oneLine(r.note || r.verdict, 300)}`);
@@ -387,8 +555,9 @@ export async function audit(m, { say = nothing, signal, use, wish = settings() }
     if (r && r.verdict === 'present') notes.push(real(r.added_line) ? `Reviewer: ${oneLine(r.note, 240)} (${r.file})` : `Reviewer thinks it slipped in: ${oneLine(r.note, 240)}`);
     out.left[item.id] = { ok: !notes.length && !!r, notes: notes.length ? notes : r ? [] : [reviewError ? 'Not reviewed yet.' : 'The reviewer didn’t mention this one.'] };
   }
+  if (only) out.extras.push(...run.audit.extras.filter((x) => added.some((l) => l.text.includes(x.line))));
   for (const x of (review && Array.isArray(review.extras) ? review.extras : []).slice(0, 20)) if (x && real(x.added_line)) out.extras.push({ file: x.file, line: String(x.added_line).trim().slice(0, 300), note: oneLine(x.note, 300) });
-  out.clean = !reviewError && !out.branch.length && !out.extras.length && Object.values(out.items).every((i) => i.ok) && Object.values(out.left).every((i) => i.ok);
+  out.clean = tidyUp(out);
   run.audit = out;
   m.run = run;
   return out;

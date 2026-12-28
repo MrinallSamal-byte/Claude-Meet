@@ -49,10 +49,14 @@ export const engine = {
       const price = /price|cost|sourdough|loaf/i.test(job.about.question);
       return price ? { found: true, answer: 'The sourdough loaf is ₹279. Asha first asked for 299, and they settled on 279.', quotes: [{ meeting: p.key, line: 'S8', quote: 'Then 279. I can live with 279.' }, { meeting: p.key, line: 'S9', quote: "279 works, I'll update it." }], replaced: [{ meeting: p.key, line: 'S6', quote: 'Can we make it 299?' }] } : { found: false, answer: '', quotes: [], replaced: [] };
     }
-    if (job.step === 'sort') return { topics: structuredClone(topics), jobs: [{ what: 'Check the free delivery numbers with the accountant', who: 'Asha', when: '', line: 'S39', quote: 'I need to check the numbers with my accountant first.' }] };
+    if (job.step === 'sort') return { summary: 'The team went through the bakery site before the new year. They agreed on a new headline, the sourdough price, the button colour and the opening hours. Free delivery waits for the accountant, and the delivery distance is still open.', topics: structuredClone(topics), jobs: [{ what: 'Check the free delivery numbers with the accountant', who: 'Asha', when: '', line: 'S39', quote: 'I need to check the numbers with my accountant first.' }] };
+    if (job.step === 'write') return job.about.kind === 'diagram'
+      ? { title: 'From order to door', parts: [], steps: [{ id: 'a', label: 'Someone presses Order now', line: 'S10', quote: 'See the blue button here?' }, { id: 'b', label: 'Is it within the distance?', line: 'S24', quote: 'It should be eight.' }, { id: 'c', label: 'The scooter brings it', line: 'S25', quote: "Eight won't work with one scooter." }], arrows: [{ from: 'a', to: 'b', label: '' }, { from: 'b', to: 'c', label: 'yes' }] }
+      : { title: 'Notes for the bakery site', parts: [{ heading: 'Decided', points: [{ text: 'The sourdough loaf becomes ₹279.', line: 'S8', quote: 'Then 279. I can live with 279.' }, { text: 'The headline becomes “Baked before sunrise”.', line: 'S38', quote: "Yes, let's use that instead." }] }, { heading: 'Waiting', points: [{ text: 'Free delivery above 999, until Asha has asked the accountant.', line: 'S39', quote: 'I need to check the numbers with my accountant first.' }] }], steps: [], arrows: [] };
     if (job.step === 'check') return { checks: topics.map((t, i) => ({ id: 'D' + (i + 1), verdict: 'right', status: t.status, line: '', why: '' })), missed: [] };
     if (job.step === 'locate') return { items: job.about.items.map((i) => { const s = spots[i.title]; return { id: i.id, sure: !!s, places: s ? s.places.map(([file, line_text, what]) => ({ file, line_text, what })) : [], how: s ? s.how : '', question: s ? '' : 'The demo has no prepared place for this one.', options: [] }; }) };
     if (job.step === 'build') {
+      if (job.about.adjust) return { status: 'unclear', summary: '', affects: '', question: 'The demo can’t adjust changes. With Claude Code or Antigravity it would be done now.' };
       const todo = edits[job.about.title];
       const no = /^(no|keep)\b/i.test(job.about.answer || '');
       if (!todo || no) return { status: no ? 'already' : 'unclear', summary: no ? 'Nothing had to change.' : '', question: 'The demo has no prepared change for this. With Claude Code or Antigravity it would be built now.' };
@@ -60,7 +64,7 @@ export const engine = {
         const f = path.join(job.cwd, file);
         fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(from, to));
       }
-      return { status: 'done', summary: `Changed ${todo.map((e) => e[0]).join(' and ')}.`, question: '' };
+      return { status: 'done', summary: { 'Order button colour': 'The order button is green now.', 'Sourdough price': 'The sourdough loaf shows ₹279, and the test for it checks the new price.' }[job.about.title] || `The page now says it as agreed.`, affects: { 'Order button colour': 'Other buttons that use the same colour change too.' }[job.about.title] || '', question: '' };
     }
     const { built, left, added } = job.about;
     return {

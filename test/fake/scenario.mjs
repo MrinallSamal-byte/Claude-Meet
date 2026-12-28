@@ -10,7 +10,9 @@ export default function scenario({ kind, step, prompt, task, list, put, n }) {
   if (which === 'signin' && step === 'sort') return { error: 'Authentication error · Claude Code isn\'t signed in' };
   if (which === 'garbage' && step === 'sort') return { raw: 'I think the team agreed on many things!' };
   if (which === 'hang' && step === 'sort') return { hang: true };
-  if (step === 'sort') return { value: { topics } };
+  if (step === 'write') return { value: /diagram/.test(prompt.slice(0, 60)) ? { title: 'Ordering', parts: [], steps: [{ id: 'a', label: 'Someone orders bread', line: 'S24', quote: 'It should be eight.' }, { id: 'b', label: 'The scooter brings it', line: 'S25', quote: "Eight won't work with one scooter." }, { id: 'c', label: 'A drone brings it', line: 'S25', quote: 'We bought a drone.' }], arrows: [{ from: 'a', to: 'b', label: '' }, { from: 'a', to: 'c', label: '' }] } : { title: 'Prices', parts: [{ heading: 'Bread', points: [{ text: 'The sourdough loaf becomes 279.', line: 'S8', quote: 'Then 279. I can live with 279.' }, { text: 'Cakes become free.', line: 'S8', quote: 'Cakes are free from now on.' }] }], steps: [], arrows: [] } };
+  if (which === 'near-limit' && step === 'sort') return { value: { summary: '', topics, jobs: [] }, near: { status: 'allowed_warning', utilization: 0.91, resetsAt: Math.floor(Date.now() / 1000) + 3600, rateLimitType: 'five_hour' } };
+  if (step === 'sort') return { value: { summary: 'They went through the bakery site.', topics, jobs: [{ what: 'Check the numbers with the accountant', who: 'Asha', when: '', line: 'S39', quote: 'I need to check the numbers with my accountant first.' }, { what: 'Order flour', who: 'Bob', when: '', line: 'S3', quote: 'never said' }] } };
   if (step === 'check') {
     if (which === 'second-look') return { value: { checks: [{ id: 'D2', verdict: 'wrong', status: 'conflict', line: 'S7', why: 'Ravi did not sound sure about the price.' }, { id: 'D6', verdict: 'wrong', status: 'finalized', line: 'S22', why: 'They agreed.' }], missed: [{ title: 'Phone orders', line: 'S15', why: 'x' }] } };
     return { value: { checks: [], missed: [] } };
@@ -22,11 +24,19 @@ export default function scenario({ kind, step, prompt, task, list, put, n }) {
       if (which === 'asks-where' && i.id === 'D3' && !/owner says/.test(i.change)) return { id: i.id, sure: false, places: [], how: '', question: 'Which button, the one at the top or the one in the footer?', options: ['Top', 'Footer'] };
       if (which === 'invents-place' && i.id === 'D3') return { id: i.id, sure: true, places: [{ file: 'src/Button.tsx', line_text: '<Button color="blue">', what: 'the button' }], how: '', question: '', options: [] };
       if (which === 'wrong-place' && i.id === 'D1') return { id: i.id, sure: true, places: [{ file: 'src/delivery.mjs', line_text: 'export const FEE = 40;', what: 'the headline' }], how: '', question: '', options: [] };
+      if (which === 'already' && i.id === 'D2') return { id: i.id, sure: true, places: [], already: { done: true, file: 'src/prices.mjs', line_text: 'export const prices = { sourdough: 279, focaccia: 199, croissant: 90 };' }, how: '', question: '', options: [] };
+      if (which === 'says-already' && i.id === 'D2') return { id: i.id, sure: true, places: [], already: { done: true, file: 'src/prices.mjs', line_text: 'export const prices = { sourdough: 249, focaccia: 199, croissant: 90 };' }, how: '', question: '', options: [] };
       return { id: i.id, sure: true, places: s.places.map(([file, line_text, what]) => ({ file, line_text, what })), how: s.how, question: '', options: [] };
     }) } };
   }
   if (step === 'build') {
     const t = task.task;
+    if (task.owner_wants_adjusted) {
+      const done = { value: { status: 'done', summary: 'Adjusted.', affects: 'The button also gets darker on hover.', question: '' } };
+      if (/darker/.test(task.owner_wants_adjusted)) { put('src/style.css', swap('#1A7F5A', '#0F5C40')); return done; }
+      if (/break/.test(task.owner_wants_adjusted)) { put('src/prices.mjs', swap('279', '0')); return done; }
+      return { value: { status: 'unclear', summary: '', affects: '', question: 'What do you mean?' } };
+    }
     const done = (summary) => ({ value: { status: 'done', summary, question: '' } });
     if (/headline/.test(t)) {
       if (which === 'uses-git') { put('src/content.json', swap('Welcome to our bakery', 'Baked before sunrise')); execFileSync('git', ['add', '-A']); execFileSync('git', ['commit', '-qm', 'I did it myself'], { env: { ...process.env, GIT_AUTHOR_NAME: 'x', GIT_AUTHOR_EMAIL: 'x@x', GIT_COMMITTER_NAME: 'x', GIT_COMMITTER_EMAIL: 'x@x' } }); return done('Committed.'); }

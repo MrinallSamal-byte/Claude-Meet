@@ -77,12 +77,57 @@ async function start(dir, signal) {
   return { error: 'The project didn’t start on its own. It may need private settings, such as a database, that this app never uses.' };
 }
 
-async function photograph(url, file, signal) {
+// Drives Chrome through its own pipe, so nothing on the computer or the network can reach it.
+async function camera(signal) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'teammate-chrome-'));
-  try {
-    const r = await run(chrome(), ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', '--force-prefers-reduced-motion', `--user-data-dir=${profile}`, '--window-size=1280,1400', '--virtual-time-budget=8000', `--screenshot=${file}`, ...(process.env.MEET_TEAMMATE_CHROME_ARGS || '').split(' ').filter(Boolean), url], { timeout: 60000, signal, group: true });
-    return fs.existsSync(file) && fs.statSync(file).size > 0 ? null : 'Chrome couldn’t take the picture.' + (r.why === 'time' ? ' It took too long.' : '');
-  } finally { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 4, retryDelay: 200 }); }
+  const at = target(chrome());
+  const child = spawn(at.file, [...at.args, '--headless=new', '--remote-debugging-pipe', '--disable-gpu', '--hide-scrollbars', '--mute-audio', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', '--force-prefers-reduced-motion', `--user-data-dir=${profile}`, '--window-size=1280,900', ...(process.env.MEET_TEAMMATE_CHROME_ARGS || '').split(' ').filter(Boolean), 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32' });
+  let n = 0;
+  let rest = '';
+  const waiting = new Map();
+  const seen = new Set();
+  const over = (why) => { for (const w of waiting.values()) w.no(new Error(why)); waiting.clear(); };
+  child.on('error', () => over('Chrome didn’t start.'));
+  child.on('exit', () => over('Chrome closed early.'));
+  child.stdio[3].on('error', () => {});
+  child.stdio[4].on('data', (d) => {
+    const parts = (rest + d).split('\0');
+    rest = parts.pop();
+    for (const x of parts) {
+      const o = JSON.parse(x);
+      if (o.id && waiting.has(o.id)) { const w = waiting.get(o.id); waiting.delete(o.id); o.error ? w.no(new Error(o.error.message)) : w.ok(o.result); } else if (o.method) seen.add(`${o.sessionId}:${o.method}`);
+    }
+  });
+  const send = (method, params = {}, sessionId) => new Promise((ok, no) => {
+    const id = ++n;
+    const t = setTimeout(() => { if (waiting.delete(id)) no(new Error('Chrome took too long.')); }, 30000);
+    waiting.set(id, { ok: (r) => { clearTimeout(t); ok(r); }, no: (e) => { clearTimeout(t); no(e); } });
+    child.stdio[3].write(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }) + '\0');
+  });
+  const close = async () => {
+    await Promise.race([send('Browser.close').catch(() => {}), new Promise((r) => setTimeout(r, 3000))]);
+    try { process.platform === 'win32' ? child.kill() : process.kill(-child.pid, 'SIGKILL'); } catch {}
+    await new Promise((r) => setTimeout(r, 200));
+    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 6, retryDelay: 300 });
+  };
+  const take = async (url, file) => {
+    const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+    const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+    try {
+      await send('Page.enable', {}, sessionId);
+      await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
+      seen.clear();
+      const r = await send('Page.navigate', { url }, sessionId);
+      if (r.errorText) throw new Error('The page didn’t open.');
+      for (let i = 0; i < 60 && !seen.has(`${sessionId}:Page.loadEventFired`) && !(signal && signal.aborted); i++) await new Promise((k) => setTimeout(k, 250));
+      await new Promise((k) => setTimeout(k, 1200));
+      const { cssContentSize: c } = await send('Page.getLayoutMetrics', {}, sessionId);
+      const clip = { x: 0, y: 0, width: 1280, height: Math.min(Math.max(900, Math.ceil(c.height)), 4000), scale: 1 };
+      const { data } = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip }, sessionId);
+      fs.writeFileSync(file, Buffer.from(data, 'base64'));
+    } finally { await send('Target.closeTarget', { targetId }).catch(() => {}); }
+  };
+  return { take, close };
 }
 
 export async function shoot(m, { say = () => {}, signal } = {}) {
@@ -112,12 +157,14 @@ export async function shoot(m, { say = () => {}, signal } = {}) {
     say(`Taking pictures ${side === 'before' ? 'of the pages as they were' : 'of the changed pages'}`);
     const at = path.join(home(), 'work', m.id, 'show-' + side);
     let site = null;
+    let cam = null;
     try {
       await closeCopy(run_.root, at);
       fs.mkdirSync(path.dirname(at), { recursive: true });
       await openCopy(run_.root, at, null, ref);
       site = await start(at, signal);
       if (site.error) return fail(site.error);
+      cam = await camera(signal);
       for (const [n, o] of out.entries()) {
         if (o.error) continue;
         // A lone page in a file such as src/page.html is the front page once it's built.
@@ -125,10 +172,9 @@ export async function shoot(m, { say = () => {}, signal } = {}) {
         const code = await reach(site.port, p);
         if (!code || code >= 400) { o.error = `This page answered with an error (${code || 'none'}).`; continue; }
         const file = path.join(dir, `${n + 1}-${side}.png`);
-        const bad = await photograph(`http://127.0.0.1:${site.port}${p}`, file, signal);
-        if (bad) o.error = bad; else o[side] = path.basename(file);
+        await cam.take(`http://127.0.0.1:${site.port}${p}`, file).then(() => { o[side] = path.basename(file); }, (e) => { o.error = 'No picture: ' + e.message; });
       }
-    } catch (e) { return fail('The pictures couldn’t be taken: ' + e.message); } finally { if (site && site.stop) site.stop(); await closeCopy(run_.root, at); }
+    } catch (e) { return fail('The pictures couldn’t be taken: ' + e.message); } finally { if (cam) await cam.close(); if (site && site.stop) site.stop(); await closeCopy(run_.root, at); }
   }
   const sum = (f) => crypto.createHash('sha256').update(fs.readFileSync(path.join(dir, f))).digest('hex');
   for (const o of out) if (o.before && o.after) o.same = sum(o.before) === sum(o.after);
