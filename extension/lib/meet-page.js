@@ -290,6 +290,58 @@
     return on;
   }
 
+  const names = () => [...new Set([...document.querySelectorAll('[data-participant-id]')].map((e) => squash(((e.querySelector('[data-self-name]') || e).getAttribute('data-self-name')) || ((leaves(e).find((x) => /\p{L}{2}/u.test(x.textContent)) || {}).textContent) || '')).map((n) => n.replace(/\s*\((?:.*presentation.*|you)\)$/i, '')).filter((n) => n && n.length < 80))];
+
+  // ---- the teammate's own seat: hand, microphone, joining --------------------------------
+
+  const handButton = () => byIcon(['back_hand', 'front_hand', 'pan_tool']) || byLabel(/raise hand|lower hand|हाथ/i);
+  // null when the button isn't there.
+  function handUp() {
+    const b = handButton();
+    if (!b) return null;
+    const on = b.getAttribute('aria-pressed');
+    return on === 'true' || (on === null && /lower|नीचे/i.test(b.getAttribute('aria-label') || ''));
+  }
+  function hand(up) { const is = handUp(); if (is === null) return false; if (is !== up) handButton().click(); return true; }
+
+  const micButton = () => [...document.querySelectorAll('button[data-is-muted], [role="button"][data-is-muted]')].find((b) => visible(b) && ([...b.querySelectorAll('i')].some((i) => /^mic/.test(i.textContent.trim())) || /microphone/i.test(b.getAttribute('aria-label') || ''))) || null;
+  const micOn = () => { const b = micButton(); return b ? b.getAttribute('data-is-muted') === 'false' : null; };
+  // Presses Meet's own button. False when the host has switched microphones off.
+  async function mic(on) {
+    for (let i = 0; i < 12; i++) {
+      const b = micButton();
+      if (!b) return false;
+      if (micOn() === on) return true;
+      if (b.disabled || b.getAttribute('aria-disabled') === 'true') return false;
+      if (i % 6 === 0) b.click();
+      await wait(50);
+    }
+    return micOn() === on;
+  }
+
+  const JOIN = /^(join now|join|join anyway|अभी शामिल हों|शामिल हों)$/i;
+  const ASK = /^(ask to join|शामिल होने के लिए कहें|शामिल होने का अनुरोध करें)$/i;
+  // What stands on the page before the call.
+  function lobby() {
+    const text = squash(document.body.innerText).slice(0, 4000);
+    if (/you can.t join this (?:video )?call|denied your request|someone in the call denied|not allowed to join/i.test(text)) return { stop: 'denied', text: '' };
+    if (/no one responded to your request/i.test(text)) return { stop: 'nobody', text: '' };
+    if (/you.ve been removed|removed you from/i.test(text)) return { stop: 'removed', text: '' };
+    if (/check your meeting code|invalid video call|this meeting (?:code|link) (?:isn.t|has)|meeting (?:has )?(?:ended|expired)|couldn.t find the meeting/i.test(text)) return { stop: 'no-meeting', text: '' };
+    if (/verify (?:that )?you.re (?:human|not a robot)|unusual traffic|recaptcha/i.test(text)) return { stop: 'check', text: '' };
+    const buttons = [...document.querySelectorAll('button, [role="button"]')].filter((b) => visible(b) && !b.closest('[data-meet-teammate]'));
+    const label = (b) => squash(textOf2(b));
+    if ([...document.querySelectorAll('input[type="text"]')].some((i) => visible(i) && /your name|नाम/i.test((i.getAttribute('aria-label') || '') + (i.placeholder || ''))) || buttons.some((b) => /^sign in$/i.test(label(b)))) return { stop: 'signed-out', text: '' };
+    if (buttons.some((b) => /^switch here$/i.test(label(b)))) return { stop: 'already', text: '' };
+    const asking = /asking to (?:be let in|join)|you.ll join (?:the call )?when someone lets you in|please wait until a meeting host/i.test(text);
+    const now = buttons.find((b) => JOIN.test(label(b)) && !b.disabled);
+    const ask = buttons.find((b) => ASK.test(label(b)) && !b.disabled);
+    return { button: now || ask || null, kind: now ? 'now' : ask ? 'ask' : null, asking, shown: selfName() || '?' };
+  }
+  function textOf2(el) { let out = ''; const walk = (n) => { if (n.nodeType === 3) out += n.nodeValue; else if (n.nodeType === 1 && !/^(I|SVG|STYLE)$/i.test(n.tagName)) n.childNodes.forEach(walk); }; walk(el); return out; }
+  function cancelAsk() { const b = [...document.querySelectorAll('button')].find((x) => visible(x) && /^cancel$/i.test(squash(textOf2(x)))); if (b) b.click(); }
+  function leaveCall() { const b = byIcon(['call_end']) || byLabel(/leave call/i); if (b) b.click(); return !!b; }
+
   // ---- when a reader fails, the user can point ----------------------------------------
 
   function point(what) {
@@ -319,5 +371,5 @@
     });
   }
 
-  MT.page = { inCall, meeting, captions, turnCaptionsOn, chat, openChat, sendChat, sharedScreen, people, selfName, liveDevices, point, _reset() { taughtCaptions = taughtScreen = null; } };
+  MT.page = { inCall, meeting, captions, turnCaptionsOn, chat, openChat, sendChat, sharedScreen, people, selfName, names, liveDevices, handUp, hand, mic, micOn, lobby, cancelAsk, leaveCall, point, _reset() { taughtCaptions = taughtScreen = null; } };
 })(globalThis);

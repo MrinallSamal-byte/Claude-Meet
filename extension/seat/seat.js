@@ -1,0 +1,121 @@
+// The teammate's own seat in the call. It talks to the app on this computer through the
+// extension's background page, and does in Meet only what a person in that seat could do:
+// join once, post the notice, press the hand, open its microphone while it speaks.
+(function () {
+  const MT = globalThis.MT;
+  const page = MT.page;
+  const LIMIT = { lobby: 60000, wait: 600000, alone: 150000 };
+
+  MT.seat = function ({ recorder, panel }) {
+    let port = null;
+    let live = false; // the app answers
+    let plan = null; // what the app wants for this call
+    let pressed = 0; let joined = 0; let told = 0; let since = Date.now(); let alone = 0; let speaking = null; let hand = null; let mine = false; let done = false;
+    const seen = new Map(); const chats = new Set();
+
+    const send = (m) => { try { port && port.postMessage(m); } catch {} };
+    function connect() {
+      try { port = chrome.runtime.connect({ name: 'seat' }); } catch { return; }
+      port.onMessage.addListener((m) => { if (m.live !== undefined) { live = m.live; panel.seat(live ? plan || {} : null, live ? '' : 'The app isn’t running on this computer.'); } if (m.plan) { plan = m.plan; panel.seat(plan); } if (m.order) order(m.order); });
+      port.onDisconnect.addListener(() => { port = null; live = false; setTimeout(connect, 2000); });
+      send({ hello: { code: page.meeting().code, inCall: page.inCall() } });
+    }
+
+    const toPage = (m) => document.dispatchEvent(new CustomEvent('mt-seat-in', { detail: JSON.stringify(m) }));
+    document.addEventListener('mt-seat-out', (e) => {
+      let m; try { m = JSON.parse(e.detail); } catch { return; }
+      if (!['started', 'ended', 'stopped', 'nomic'].includes(m.what)) return;
+      if (m.what !== 'started' && speaking && speaking === m.id) { speaking = null; page.mic(false); }
+      send({ spoke: { id: String(m.id), what: m.what, at: m.at } });
+    });
+
+    async function order(o) {
+      if (o.do === 'raise') { const ok = page.hand(true); hand = ok ? Date.now() : null; if (!ok) send({ raiseFailed: true }); }
+      else if (o.do === 'lower') { hand = null; page.hand(false); }
+      else if (o.do === 'hush') { toPage({ do: 'hush' }); }
+      else if (o.do === 'chat') page.sendChat(String(o.text).slice(0, 900));
+      else if (o.do === 'leave') leave(true);
+      else if (o.do === 'say') {
+        if (speaking !== o.id) {
+          if (gone.has(o.id)) return;
+          speaking = o.id; gone.add(o.id);
+          if (!(await page.mic(true))) { speaking = null; return send({ spoke: { id: o.id, what: 'nomic' } }); }
+        }
+        if (speaking === o.id) toPage(o);
+      }
+    }
+    const gone = new Set();
+
+    async function leave(byOrder) { mine = byOrder; if (recorder.state !== 'idle') await recorder.finish(); page.leaveCall(); }
+
+    // What people say goes on as it is written, because an invitation shouldn't have to wait.
+    function hear() {
+      if (!live || !joined || recorder.state !== 'on') return;
+      const news = [];
+      for (const r of page.captions().rows) { const who = r.speaker === 'You' ? '' : r.speaker; if (recorder.omit.has(r.speaker) || seen.get(r.key) === r.text) continue; seen.set(r.key, r.text); news.push({ key: String(r.key), speaker: who, text: r.text.slice(-1500) }); }
+      if (seen.size > 400) for (const k of [...seen.keys()].slice(0, 200)) seen.delete(k);
+      for (const m of page.chat(Date.now()).messages) { if (chats.has(m.id)) continue; chats.add(m.id); if (told && m.speaker !== 'You') news.push({ chat: true, speaker: m.speaker, text: m.text.slice(0, 1500) }); }
+      if (news.length) send({ words: news });
+    }
+
+    async function announce() {
+      told = -1;
+      for (let i = 0; i < 3; i++) {
+        page.turnCaptionsOn();
+        if (await page.sendChat(plan.notice)) {
+          for (const r of page.captions().rows) seen.set(r.key, r.text);
+          for (const m of page.chat(Date.now()).messages) chats.add(m.id);
+          await recorder.start({ how: 'chat', text: plan.notice }, page.selfName() || plan.name);
+          told = Date.now(); send({ status: 'listening', name: page.selfName() }); return panel.draw();
+        }
+        await new Promise((r) => setTimeout(r, 2500));
+      }
+      // Nobody may be recorded without being told, so there's no reason to stay.
+      send({ status: 'no-notice' }); leave(true);
+    }
+
+    function step() {
+      if (!port || !plan || done) return;
+      const t = Date.now();
+      if (page.inCall()) {
+        if (!joined) {
+          joined = t; since = t;
+          page.liveDevices().forEach((d) => d.button.click());
+          const shown = page.selfName();
+          if (shown && !/\(\s*AI\s*\)/i.test(shown)) { send({ status: 'name', name: shown }); done = true; return leave(true); }
+          send({ status: 'joined' });
+        }
+        // After a reload the recorder goes on by itself, and everyone was told already.
+        if (plan.join && !told && t - joined > 2500) { if (recorder.state !== 'idle') { told = t; send({ status: 'listening', name: page.selfName() }); } else announce(); }
+        // Meet's own "somebody is here" list. When everyone has gone, it goes too.
+        const n = page.people().size;
+        if (n > 1) alone = 0; else if (!alone) alone = t;
+        if (plan.join && told > 0 && alone && t - alone > LIMIT.alone) { alone = 0; return leave(true); }
+        const up = page.handUp();
+        if (up !== null) send({ state: { hand: up, people: page.names() } });
+        // A host who mutes it wants it quiet.
+        if (speaking && told > 0 && page.micOn() === false) { toPage({ do: 'hush' }); }
+        return;
+      }
+      if (joined) { done = true; send({ status: mine ? 'left' : 'gone' }); return; }
+      if (!plan.join) return;
+      const l = page.lobby();
+      if (l.stop) { done = true; return send({ status: l.stop, detail: l.text }); }
+      if (pressed) { if (l.kind === 'ask' && t - pressed > 20000 && !l.asking) { done = true; send({ status: 'denied' }); } else if (t - pressed > LIMIT.wait) { done = true; page.cancelAsk(); send({ status: 'nobody' }); } return; }
+      if (l.button) {
+        const on = page.liveDevices();
+        if (on.length) return on.forEach((d) => d.button.click()); // look again next time
+        if (l.shown && !/\(\s*AI\s*\)/i.test(l.shown) && l.shown !== '?') { done = true; return send({ status: 'name', name: l.shown }); }
+        pressed = t; l.button.click(); send({ status: l.kind === 'ask' ? 'asking' : 'joining' });
+      } else if (t - since > LIMIT.lobby) { done = true; send({ status: 'no-lobby' }); }
+    }
+
+    connect();
+    setInterval(step, 1000);
+    setInterval(hear, 200);
+    // Hidden windows run their clocks slowly. A change on the page itself comes through at once.
+    let soon = 0;
+    new MutationObserver(() => { const t = Date.now(); if (t - soon > 80) { soon = t; hear(); } }).observe(document.documentElement, { subtree: true, childList: true, characterData: true });
+    return { leave, get plan() { return plan; } };
+  };
+})();

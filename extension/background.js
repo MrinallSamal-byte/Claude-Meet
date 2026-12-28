@@ -14,6 +14,11 @@ const store = async (name, mode) => { db = db || (await open()); return db.trans
 const done = (r) => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 const range = (id) => IDBKeyRange.bound([id, ''], [id, '\uffff']);
 
+const whole = async (id) => {
+  const { meeting, entries, pictures } = await does.read({ id });
+  return { format: 'meet-teammate/1', ...meeting, entries: entries.map(({ meeting: _, ...e }) => e).sort((a, b) => a.t - b.t), pictures: Object.fromEntries(pictures.map((p) => [p.id, { w: p.w, h: p.h, data: p.data }])) };
+};
+
 const does = {
   begin: async ({ meeting }) => done((await store('meetings', 'readwrite')).put(meeting)),
   put: async ({ id, entry }) => {
@@ -38,6 +43,8 @@ const does = {
     const m = await done((await store('meetings')).get(id));
     if (!m) return;
     await done((await store('meetings', 'readwrite')).put({ ...m, ...facts }));
+    // The app on this computer takes the meeting itself. Without it, the file goes to Downloads.
+    if (facts && facts.seat) try { await app('meeting', await whole(id), 60000); return; } catch {}
     await chrome.tabs.create({ url: chrome.runtime.getURL(`meetings.html?id=${encodeURIComponent(id)}&save=1`) });
   },
   list: async () => (await done((await store('meetings')).getAll())).sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1)),
@@ -59,6 +66,59 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (sender.id !== chrome.runtime.id || !Object.hasOwn(does, m.do)) return;
   line = line.then(() => does[m.do](m)).then((value) => reply({ value }), (e) => reply({ error: String(e && e.message ? e.message : e) }));
   return true;
+});
+
+// ---- the teammate's own seat -------------------------------------------------------------
+// Only in a Chrome profile that the person paired with the app on this computer. The only
+// address used is this computer itself.
+const paired = async () => (await chrome.storage.local.get('pair')).pair || null;
+const app = async (path, body, wait = 8000) => {
+  const p = await paired();
+  if (!p) throw new Error('not paired');
+  const r = await fetch(`http://127.0.0.1:${p.port}/seat/${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-teammate-seat': p.key }, body: JSON.stringify(body || {}), signal: AbortSignal.timeout(wait) });
+  if (!r.ok) throw new Error(r.status === 401 ? 'wrong code' : 'app ' + r.status);
+  return r.json();
+};
+async function voicePage() {
+  const on = !!(await paired());
+  const have = (await chrome.scripting.getRegisteredContentScripts({ ids: ['voice'] })).length > 0;
+  if (on && !have) await chrome.scripting.registerContentScripts([{ id: 'voice', matches: ['https://meet.google.com/*'], js: ['seat/page.js'], runAt: 'document_start', world: 'MAIN' }]);
+  if (!on && have) await chrome.scripting.unregisterContentScripts({ ids: ['voice'] });
+}
+Object.assign(does, {
+  pair: async ({ code }) => {
+    const m = /^\s*(\d{4,5})-([a-f0-9]{32})\s*$/.exec(code || '');
+    if (!m) throw new Error('This isn’t a pairing code. Copy it from the app’s “Its own seat” page.');
+    await chrome.storage.local.set({ pair: { port: +m[1], key: m[2] } });
+    try { const r = await app('hello', { pairing: true }); await voicePage(); return r; } catch (e) { await chrome.storage.local.remove('pair'); throw new Error(e.message === 'wrong code' ? 'The app doesn’t know this code. Copy the new one.' : 'The app isn’t running on this computer. Start it and try again.'); }
+  },
+  unpair: async () => { await chrome.storage.local.remove('pair'); await voicePage(); },
+  pairing: async () => { const p = await paired(); if (!p) return null; try { return { ok: true, ...(await app('hello', { pairing: true })) }; } catch { return { ok: false }; } },
+});
+chrome.runtime.onInstalled.addListener(voicePage);
+chrome.runtime.onStartup.addListener(voicePage);
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== 'seat' || !port.sender || port.sender.id !== chrome.runtime.id) return;
+  const tab = port.sender.tab && port.sender.tab.id;
+  let open = true; let was = null; let hello = null; let seat = null;
+  let queue = Promise.resolve();
+  const tell = (m) => { try { open && port.postMessage(m); } catch {} };
+  const state = (on) => { if (on !== was) { was = on; tell({ live: on }); } };
+  const push = (body) => (queue = queue.then(() => (seat ? app('events', { seat, ...body }).then(() => state(true)) : null)).catch(() => state(false)));
+  async function loop() {
+    while (open) {
+      try {
+        if (!seat) { const r = await app('hello', hello); seat = r.seat; state(true); tell({ plan: r.plan }); if (r.plan && r.plan.join && tab) chrome.tabs.update(tab, { muted: true }).catch(() => {}); }
+        const r = await app('orders', { seat }, 28000);
+        state(true);
+        for (const order of r.orders || []) tell({ order });
+        if (r.again) seat = null; // the app was started anew
+      } catch (e) { if (e.message === 'not paired') return; if (/^app 4|wrong/.test(e.message)) seat = null; if (e.name !== 'TimeoutError') { state(false); await new Promise((r) => setTimeout(r, 3000)); } }
+    }
+  }
+  port.onMessage.addListener((m) => { if (m.hello) { hello = m.hello; loop(); } else push(m); });
+  port.onDisconnect.addListener(() => { if (seat) app('events', { seat, status: 'tab-closed' }).catch(() => {}); open = false; });
 });
 
 chrome.action.onClicked.addListener(() => chrome.tabs.create({ url: chrome.runtime.getURL('meetings.html') }));

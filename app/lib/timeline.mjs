@@ -72,6 +72,7 @@ export function build(raw, names = {}) {
     people: [...new Set(lines.map((l) => l.speaker).filter((s) => s && s !== 'Unknown speaker'))],
     // The teammate itself and other assistants. What they say is never anyone's agreement.
     ai: [...new Set(lines.map((l) => l.speaker).filter((x) => x && (/\(\s*AI\s*\)/i.test(x) || (Array.isArray(raw.ai) && raw.ai.includes(x)))))],
+    unsaid: (Array.isArray(raw.unsaid) ? raw.unsaid : []).slice(0, 30).map((u) => ({ say: str(u && u.say, 600), topic: str(u && u.topic, 80), proof: str(u && u.proof, 400), why: str(u && u.why, 80), at: clock(Number(u && u.t) || 0) })).filter((u) => u.say),
     told: raw.notice && raw.notice.how ? raw.notice.how : null,
     lines,
     pictures,

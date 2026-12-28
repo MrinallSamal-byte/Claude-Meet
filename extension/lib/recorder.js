@@ -238,7 +238,7 @@
       this.state = 'idle';
       this.remember();
       const id = this.id;
-      await this.store.end(id, { endedAt: new Date(this.now()).toISOString(), people: [...this.names], leftOut: this.omit.size });
+      await this.store.end(id, { endedAt: new Date(this.now()).toISOString(), people: [...this.names], leftOut: this.omit.size, ...(this.extra ? this.extra() : {}) });
       this.closing = false;
       this.parts = 1;
       this.onChange();

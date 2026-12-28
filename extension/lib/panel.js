@@ -104,6 +104,10 @@
         names.length > 0 && el('select', { 'aria-label': 'Leave someone out', onchange: (e) => { if (e.target.value) recorder.leaveOut(e.target.value); } }, el('option', { value: '', textContent: 'Leave someone out…' }), ...names.map((n) => el('option', { value: n, textContent: n }))))];
     }
 
+    // The teammate's own seat needs nobody at this window. It only says how it is.
+    let chair = null; let trouble = '';
+    const seated = () => [head('Your AI teammate’s seat'), el('div', { className: 'body' }, el('p', { textContent: trouble || (recorder.state === 'on' ? 'Listening. It speaks only when somebody asks it to.' : recorder.state === 'paused' ? 'Paused from the chat.' : 'Getting ready.') }), recorder.message && el('div', { className: 'say', role: 'status', textContent: recorder.message }), recorder.state === 'paused' && el('button', { textContent: 'Resume', onclick: () => recorder.resume(AGAIN) }))];
+
     let last = '';
     function draw() {
       const state = recorder.state;
@@ -112,7 +116,7 @@
       if (active && /^(TEXTAREA|INPUT|SELECT)$/.test(active.tagName) && state === last) return; // don't pull a field away from someone typing
       const place = active && active.textContent;
       last = state;
-      box.replaceChildren(...(state === 'idle' ? ready() : state === 'left' ? away() : running()));
+      box.replaceChildren(...(chair && chair.join ? seated() : state === 'idle' ? ready() : state === 'left' ? away() : running()));
       if (place) [...box.querySelectorAll('button')].find((b) => b.textContent === place)?.focus();
     }
     recorder.onChange = () => {};
@@ -135,6 +139,7 @@
       show() { document.documentElement.append(host); draw(); clearInterval(timer); timer = setInterval(() => recorder.state !== 'idle' && draw(), 1000); },
       hide() { clearInterval(timer); host.remove(); },
       draw,
+      seat(plan, why = '') { chair = plan || chair; trouble = why; if (host.isConnected) draw(); },
       view,
     };
   };

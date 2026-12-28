@@ -58,6 +58,18 @@ async function list() {
     el('p', { textContent: all.length ? 'Saved in this browser only.' : 'None yet. Join a Google Meet call and press “Post notice and start” in the small panel at the bottom left.' }),
     all.length > 0 && el('ul', {}, ...all.map((m) => el('li', { className: 'm' }, el('button', { onclick: () => { history.pushState(null, '', '?id=' + encodeURIComponent(m.id)); one(m.id); } }, el('b', { textContent: nameOf(m) }), el('span', { textContent: day(m) }))))),
   ].filter(Boolean));
+  await chairs();
+}
+
+// Only for the Chrome profile that belongs to the teammate itself.
+async function chairs() {
+  const p = await ask({ do: 'pairing' });
+  const code = el('input', { type: 'text', placeholder: 'Pairing code from the app' });
+  const say = el('p', { textContent: '' });
+  const tryIt = async () => { try { const r = await ask({ do: 'pair', code: code.value }); await list(); return r; } catch (e) { say.textContent = e.message; } };
+  main.append(el('h2', { textContent: 'The teammate’s own seat', style: 'margin-top:48px;font-size:19px' }), ...(p
+    ? [el('p', { textContent: p.ok ? 'This Chrome profile is the teammate’s. The app opens it for the meetings you saved.' : 'This profile is paired, but the app isn’t running on this computer.' }), el('div', { className: 'acts' }, el('button', { textContent: 'End the pairing', onclick: async () => { await ask({ do: 'unpair' }); list(); } }))]
+    : [el('p', { textContent: 'Only for a second Chrome profile, signed in to the teammate’s own Google account. In your own profile, leave this empty.' }), code, el('div', { className: 'acts', style: 'margin:10px 0' }, el('button', { textContent: 'Pair with the app', onclick: tryIt })), say]));
 }
 
 const q = new URLSearchParams(location.search);

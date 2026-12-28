@@ -55,7 +55,7 @@ const PLAIN = 'You read material carefully and answer only in the requested form
 const claude = {
   id: 'claude',
   name: 'Claude Code',
-  models: { sort: 'haiku', check: 'sonnet', locate: 'sonnet', build: 'sonnet', audit: 'opus', recall: 'haiku', write: 'haiku' },
+  models: { sort: 'haiku', check: 'sonnet', locate: 'sonnet', build: 'sonnet', audit: 'opus', recall: 'haiku', write: 'haiku', opinion: 'sonnet' },
   signIn: 'Open a terminal, type claude, and sign in with your Claude account.',
   install: 'https://code.claude.com/docs/en/setup',
   file: () => process.env.MEET_TEAMMATE_CLAUDE || find('claude'),

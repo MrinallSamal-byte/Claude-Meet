@@ -15,6 +15,9 @@
   const recorder = new MT.Recorder({ page: MT.page, store });
   const panel = MT.panel({ recorder, page: MT.page, storage: chrome.storage.local });
 
+  let seat = null;
+  chrome.storage.local.get('pair').then(({ pair }) => { if (pair) { seat = MT.seat({ recorder, panel }); recorder.extra = () => (seat.plan && seat.plan.join ? { seat: true } : {}); } });
+
   let was = false;
   let left = 0;
   setInterval(() => {
@@ -35,5 +38,5 @@
     else if (recorder.state === 'idle') panel.hide();
     else { recorder.leave(); panel.draw(); }
   }, 1000);
-  addEventListener('beforeunload', (e) => { if (recorder.state !== 'idle') e.preventDefault(); });
+  addEventListener('beforeunload', (e) => { if (recorder.state !== 'idle' && !(seat && seat.plan && seat.plan.join)) e.preventDefault(); });
 })();

@@ -4,15 +4,40 @@
   "version": "0.1.0",
   "description": "Quietly saves captions, chat and the shared screen of your Google Meet call on your own computer, after telling everyone.",
   "minimum_chrome_version": "120",
-  "permissions": ["storage", "unlimitedStorage"],
-  "host_permissions": ["https://meet.google.com/*"],
-  "background": { "service_worker": "background.js" },
-  "action": { "default_title": "Meet Teammate: your meetings" },
-  "icons": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "permissions": [
+    "storage",
+    "unlimitedStorage",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://meet.google.com/*",
+    "http://127.0.0.1/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Meet Teammate: your meetings"
+  },
+  "icons": {
+    "16": "icons/16.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
   "content_scripts": [
     {
-      "matches": ["https://meet.google.com/*"],
-      "js": ["lib/captions.js", "lib/screens.js", "lib/meet-page.js", "lib/recorder.js", "lib/panel.js", "content.js"],
+      "matches": [
+        "https://meet.google.com/*"
+      ],
+      "js": [
+        "lib/captions.js",
+        "lib/screens.js",
+        "lib/meet-page.js",
+        "lib/recorder.js",
+        "lib/panel.js",
+        "seat/seat.js",
+        "content.js"
+      ],
       "run_at": "document_idle"
     }
   ]
