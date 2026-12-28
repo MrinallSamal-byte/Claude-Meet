@@ -306,7 +306,7 @@ export class Hub {
   merge(name) {
     const all = G.waiting();
     const list = this.pickFrom(all, name);
-    if (!list.length) { const last = G.mergedOnes()[0]; return this.tell(all.length ? `No branch matches “${name}”, so nothing is merged. Waiting: ${all.map((m) => this.label(m)).join('; ')}.` : last && this.now() - Date.parse(last.run.merged.at) < 3600000 ? `That’s merged already: ${this.label(last)}.` : 'There’s nothing to merge.'); }
+    if (!list.length) { const last = G.mergedOnes()[0]; return this.tell(all.length ? `No branch matches “${name}”, so nothing is merged. Waiting: ${all.map((m) => this.label(m)).join('; ')}.` : last && this.now() - Date.parse(G.lastMerge(last.run).at) < 3600000 ? `That’s merged already: ${this.label(last)}.` : 'There’s nothing to merge.'); }
     const marked = list.filter((m) => m.run.checked && m.run.checked.commit === m.run.head);
     if (list.length > 1 && marked.length !== 1) return this.choose(list, (m) => `${this.label(m)}${m.run.checked ? '' : ' (not checked yet)'}`, (m) => this.mergeOne(m));
     return this.mergeOne(marked.length === 1 ? marked[0] : list[0]);

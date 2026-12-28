@@ -10,6 +10,7 @@ import { gitReady, inspect } from './project.mjs';
 import { watch } from './proc.mjs';
 import { spawn } from 'node:child_process';
 import { html, review, summary, teamText } from './report.mjs';
+import { inOrder, readReply } from './reply.mjs';
 import * as W from './work.mjs';
 import { clock, story } from './timeline.mjs';
 import { gather, recall } from './recall.mjs';
@@ -122,9 +123,17 @@ export async function serve({ port = 0, demo = null, hub: set = {} } = {}) {
       const m = get(id);
       const all = m.answers;
       if (!answer) delete all[item];
-      else if (['build', 'skip'].includes(answer.do)) { const was = all[item] || {}; all[String(item).slice(0, 8)] = { do: answer.do, text: String(answer.text ?? was.text ?? '').slice(0, 1500), where: String(answer.where ?? was.where ?? '').slice(0, 600), ...(answer.anyway || was.anyway ? { anyway: true } : {}), ...(answer.twice || was.twice ? { twice: true } : {}), ...(answer.again || was.again ? { again: Number(answer.again || was.again) } : {}) }; }
+      else if (['build', 'skip'].includes(answer.do)) {
+        const was = all[item] || {};
+        const row = answer.reply !== undefined && review(m).open.find((x) => x.id === item);
+        const got = row ? heard(row, String(answer.reply).slice(0, 1500), was) : answer;
+        all[String(item).slice(0, 8)] = got.do === 'skip' ? { do: 'skip' } : { do: 'build', text: String(got.text ?? was.text ?? '').slice(0, 1500), where: String(got.where ?? was.where ?? '').slice(0, 600), ...(got.asked ? { asked: got.asked } : {}), ...(got.reply ? { reply: true } : {}), ...(got.anyway || was.anyway ? { anyway: true } : {}), ...(got.twice || was.twice ? { twice: true } : {}), ...(got.again || was.again ? { again: Number(got.again || was.again) } : {}) };
+        // Their own name for a place is kept for later meetings, not a "no" or a picked answer.
+        const named = got.do === 'build' && (got.named || (!row && answer.where && readReply(answer.where).kind === 'text' && String(answer.where)));
+        const it = named && m.sorted && m.sorted.items.find((x) => x.id === item); const root = (m.places && m.places.root) || (m.run && m.run.root); const words = it && it.place && (it.place.words || it.place.page);
+        if (root && words) W.remember({ place: { project: root, words, where: named.slice(0, 300) } });
+      }
       m.answers = all;
-      if (answer && answer.where) { const it = m.sorted && m.sorted.items.find((x) => x.id === item); const root = (m.places && m.places.root) || (m.run && m.run.root); const words = it && it.place && (it.place.words || it.place.page); if (root && words) W.remember({ place: { project: root, words, where: String(answer.where).slice(0, 300) } }); }
       return view(m);
     },
     names: ({ id, names }) => { const m = get(id); free(id); m.names = Object.fromEntries(Object.entries(names || {}).filter(([k, v]) => m.timeline.heard.includes(k) && typeof v === 'string' && v.trim() && v.trim() !== k).map(([k, v]) => [k, v.trim().slice(0, 80)])); W.remember({ names: Object.fromEntries(Object.entries(names || {}).filter(([k, v]) => m.timeline.heard.includes(k) && typeof v === 'string' && v.trim()).map(([k, v]) => [k, v.trim().slice(0, 80)])) }); return {}; },
@@ -161,6 +170,19 @@ export async function serve({ port = 0, demo = null, hub: set = {} } = {}) {
     settings: (s) => { const keep = {}; if (['claude', 'antigravity'].includes(s.engine)) keep.engine = s.engine; if (['claude', 'antigravity', null].includes(s.auditor)) keep.auditor = s.auditor; if (typeof s.secondLook === 'boolean') keep.secondLook = s.secondLook; if (Array.isArray(s.terms)) keep.terms = s.terms.map((d) => String(d).replace(/[\r\n<>]/g, ' ').trim().slice(0, 60)).filter(Boolean).slice(0, 80); if (typeof s.helper === 'boolean') keep.helper = s.helper; if (typeof s.owner === 'string') keep.owner = s.owner.replace(/[\r\n<>]/g, ' ').trim().slice(0, 60); if (typeof s.seatProfile === 'string') keep.seatProfile = s.seatProfile.slice(0, 80); if (typeof s.voice === 'string') keep.voice = s.voice.slice(0, 80); if (s.publishes && typeof s.publishes === 'object') keep.publishes = Object.fromEntries(Object.entries(s.publishes).filter(([, v]) => typeof v === 'boolean').slice(0, 50)); W.saveSettings(keep); return {}; },
     ticket: () => ({ ticket: ticket() }),
     recheck: async () => { await refresh(); return {}; },
+  };
+  // What the person pressed or typed under a question, read against that very question.
+  const heard = (row, raw, was) => {
+    const r = readReply(raw, row);
+    const asked = { question: row.question || row.change, options: inOrder(row.options, row.suggest) };
+    const say = (m) => { throw new Error(m); };
+    if (r.kind === 'unclear') say(row.options.length > 1 ? 'That fits more than one answer. Press one of them, or say it in a few words.' : 'Say in a few words what should happen, or press a button.');
+    // "No" to "the tab title too?" isn't "leave the change out".
+    if (r.kind === 'no') return row.side && row.kind !== 'where' && !r.hard && (row.options.some((o) => /^(?:yes|no)\b/i.test(o)) || /^(?:should|shall|do|does|is|are|can|could|will|would)\b/i.test(asked.question)) ? { do: 'build', text: /\p{L}/u.test(raw) ? raw : 'No', reply: true, asked } : { do: 'skip' };
+    if (r.kind === 'yes' && !row.suggest && row.options.length > 1) say('Which one? Press one of the answers.');
+    const text = r.kind === 'yes' ? row.suggest || (row.side ? 'Yes' : '') : r.text;
+    if (row.kind === 'where') return r.kind === 'yes' && !row.suggest ? say('Where does it belong? Say it in a few words.') : { do: 'build', text: was.text || '', where: text, asked, named: r.kind === 'text' ? text : '' };
+    return { do: 'build', text, asked: text ? asked : undefined, reply: row.side || undefined };
   };
   const free = (id) => { if (job && !job.done && job.meeting === id) throw new Error('Wait until the current step is done.'); };
   const get = (id) => { const m = W.Meeting.list().find((x) => x.id === id); if (!m) throw Object.assign(new Error('This meeting isn’t here any more.'), { status: 404 }); return m; };

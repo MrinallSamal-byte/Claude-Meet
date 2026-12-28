@@ -3,6 +3,7 @@
 // other way round.
 import { screenAt, clock } from './timeline.mjs';
 
+import { inOrder, readReply } from './reply.mjs';
 export const plain = (v) => String(v || '').normalize('NFKC').toLowerCase().replace(/[’‘`]/g, "'").replace(/[“”]/g, '"').replace(/[^\p{L}\p{M}\p{N}#%₹$€£@/.:]+/gu, ' ').replace(/[.:]+(?=\s|$)/g, '').trim();
 
 const DOUBT = /\b(wait|hold (?:on|off|that|it|the)|hold|on second thought|second thoughts?|not sure|never ?mind|scratch|forget (?:about|it|that|the)|after all|go(?:ing)? back to|went back to|stays? (?:as|the|like|with|blue|red|green)|as it (?:is|was)|(?:keep|want|prefer|like) the old|actually|instead|let'?s not|don'?t|do not|leave (?:it|that|the)|drop (?:it|that|this)|skip|cancel|scrap|against|revert|undo|changed? my mind|rethink|park (?:it|this|that)|later|next sprint|postpone|before we (?:do|ship|change)|check with|has to wait|hates?|not happening|isn'?t happening|veto(?:ed)?|off the list|pass on|pull the|some other time|where it was|shouldn'?t|not (?:so )?sure|(?:i'?m|we'?re) out on|(?:client|customer|boss|legal|they|he|she|management) (?:said|says) no|rather have|not (?:above|below|there)|at the (?:top|bottom) again|chh?od\w*|hi rakh\w*|mat karna|stop|no new|not the|ruko|ruk|baad mein|abhi nahi|mat (?:karo|hatao|badlo)|rehne do|nahi|wahi rakh\w*|purana|wapas)\b|रुको|बाद में|अभी नहीं|रहने दो|नहीं|मत\s|वापस|वही|पुराना/iu;
@@ -47,7 +48,12 @@ const HINDI = new Set('का की के को से में पर ह�
 // "Twenty percent" and "20%", "9:00 a.m." and "9 AM" are the same.
 const ONES = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ');
 const TENS = 'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
-const figures = (v) => String(v).toLowerCase()
+// Numbers in Hindi, as captions write them in either script.
+const HINUM = { ek: 1, teen: 3, char: 4, chaar: 4, paanch: 5, panch: 5, chhe: 6, che: 6, saat: 7, aath: 8, nau: 9, das: 10, gyarah: 11, barah: 12, pandrah: 15, bees: 20, pachees: 25, pachchees: 25, tees: 30, chalis: 40, chaalis: 40, pachas: 50, pachaas: 50, saath: 60, sattar: 70, pachattar: 75, pachhattar: 75, assi: 80, nabbe: 90, एक: 1, दो: 2, तीन: 3, चार: 4, पाँच: 5, पांच: 5, छह: 6, छः: 6, सात: 7, आठ: 8, नौ: 9, दस: 10, ग्यारह: 11, बारह: 12, पंद्रह: 15, पन्द्रह: 15, बीस: 20, पच्चीस: 25, तीस: 30, चालीस: 40, पचास: 50, साठ: 60, सत्तर: 70, पचहत्तर: 75, अस्सी: 80, नब्बे: 90 };
+const hindi = (v) => v.replace(/[\p{L}\p{M}]+/gu, (w, i, all) => { if (/^(?:sau|सौ)$/.test(w)) return 'hundred'; if (/^(?:hazaa?r|हज़ार|हजार)$/.test(w)) return 'thousand'; if (/^लाख$/.test(w)) return 'lakh'; if (/^करोड़$/.test(w)) return 'crore'; if (w === 'do' && /^ (?:sau|hazaa?r|lakh|crore|baje|kilometer|km|rupay|rupee)/.test(all.slice(i + 2))) return '2'; return HINUM[w] !== undefined ? String(HINUM[w]) : w; });
+const MONTH = '(january|february|march|april|may|june|july|august|september|october|november|december)';
+const figures = (v) => hindi(String(v).toLowerCase())
+  .replace(/(\d)(?:st|nd|rd|th)\b/g, '$1').replace(new RegExp(`\\b${MONTH} (\\d{1,2})\\b`, 'g'), '$2 $1').replace(/(\d) ?(?:pixels?|px)\b/g, '$1 px').replace(/(\d) ?(?:kilomet(?:er|re)s?|kms?)\b/g, '$1 km').replace(/(\d) ?(?:minutes?|mins?)\b/g, '$1 min').replace(/(\d) ?(?:kilograms?|kilos?|kgs?)\b/g, '$1 kg').replace(/(\d) ?(?:hours?|hrs?)\b/g, '$1 hr')
   .replace(/\ban? (?=hundred|thousand|lakh|crore)/g, 'one ').replace(/\b(\w+) point (\w+)\b/g, (all, a, b) => { const n = (x) => (/^\d+$/.test(x) ? x : ONES.indexOf(x) >= 0 ? String(ONES.indexOf(x)) : null); return n(a) && n(b) ? `${n(a)}.${n(b)}` : all; })
   .replace(new RegExp(`\\b(${TENS.join('|')})(?:[ -](${ONES.slice(1, 10).join('|')}))?\\b`, 'g'), (_, x, y) => String((TENS.indexOf(x) + 2) * 10 + (y ? ONES.indexOf(y) : 0)))
   .replace(new RegExp(`\\b(${ONES.join('|')})\\b`, 'g'), (x) => String(ONES.indexOf(x)))
@@ -193,7 +199,7 @@ export function gate(tl, answer, opts = {}) {
         if (!turns(l)) continue;
         const x = calm(l.text);
         // Taken back a moment later, without naming the thing again.
-        if (k > place && k <= place + 3 && l.t - final.t < 45000 && (ONLYNO.test(x) || (l.speaker === final.speaker && /^\s*\*\S/.test(l.text)) || ((TAKEBACK.test(x) || (l.speaker === final.speaker && /^\W*(?:i meant|correction|my mistake|oops|hang on|arre nahi|matlab|mera matlab)/i.test(x))) && (CORRECTS.test(x.replace(FILLER, '')) || CORRECTS.test(x) || isNew(l.text)) && (l.speaker === final.speaker || l.text.split(/\s+/).length <= 6 || isNew(l.text)))) && !signs.some((a) => a.t > l.t && a.speaker === l.speaker)) { hold('This was taken back or corrected right after.', l, true); break; }
+        if (k > place && k <= place + 3 && l.t - final.t < 45000 && (ONLYNO.test(x) || (l.speaker === final.speaker && /^\s*\*\S/.test(l.text)) || ((TAKEBACK.test(x) || (l.speaker === final.speaker && /^\W*(?:i meant|correction|my mistake|oops|hang on|arre nahi|matlab|mera matlab)/i.test(x))) && (CORRECTS.test(x.replace(FILLER, '')) || CORRECTS.test(x) || isNew(l.text)) && (l.speaker === final.speaker || l.text.split(/\s+/).length <= 6 || isNew(l.text)))) && !signs.some((a) => a.t > l.t && a.speaker === l.speaker)) { hold('This was taken back or corrected right after.', l, true); continue; }
         if (l.t <= final.t) {
           // Somebody was against it from the start and never came round.
           if (place - k < 12 && final.t - l.t < 180000 && l.speaker !== final.speaker && AGAINST.test(x) && about(l.text) && !item.earlier.length && !signs.some((a) => a.speaker === l.speaker)) { hold(`${l.speaker} was against it.`, l); break; }
@@ -209,16 +215,23 @@ export function gate(tl, answer, opts = {}) {
           if (!against && !DOUBT.test(x) && !LATER.test(x) && !TURN.test(x) && !(OTHER.test(x) && isNew(l.text))) continue;
           if (about(l.text) < (against || PLAIN_NO.test(x) ? 1 : enough) && !exact.some((v) => plain(l.text).includes(v))) continue;
         }
-        hold('This came up again later in a way that sounds like a change or a doubt.', l, true);
-        break;
+        if (item.holds.filter((h) => h.soft).length < 6) hold('This came up again later in a way that sounds like a change or a doubt.', l, true);
       }
+      // Every later line that names it, also when nothing sounds wrong. The second reader sees
+      // what these rules can't: "I'm taking that out of this release".
+      item.later = spoken.filter((l) => l.t > final.t && !dealt.has(l.id) && !robot(l.speaker) && about(l.text) >= enough).slice(-12).map((l) => l.id);
       // An exact value must come from the meeting, not from the sorter.
       const all = plain(tl.lines.map((l) => (l.text || '') + ' ' + (l.links || []).join(' ')).join(' '));
       const heard = figures(all);
-      const said = (v) => all.replace(/[ ,]/g, '').includes(plain(v).replace(/[ ,]/g, '')) || (/\d/.test(v) && heard.includes(figures(v).trim()));
+      const tightAll = all.replace(/[ ,]/g, '');
+      // "₹20" isn't in "₹200", and 150 isn't in 1500.
+      const inside = (v) => { const x = plain(v).replace(/[ ,]/g, ''); if (!/\d/.test(x)) return tightAll.includes(x); for (let i = tightAll.indexOf(x); i >= 0; i = tightAll.indexOf(x, i + 1)) if (!(/^\d/.test(x) && /[\d.]/.test(tightAll[i - 1] || '')) && !(/\d$/.test(x) && /^\.?\d/.test(tightAll.slice(i + x.length)))) return true; return false; };
+      const said = (v) => inside(v) || (/\d/.test(v) && ` ${heard} `.replace(/\s+/g, ' ').includes(` ${figures(v).trim()} `));
+      // The same digits were heard, only not in this form: "10 to 7" for "10 AM to 7 PM".
+      const digits = (v) => { const d = figures(v).match(/\d+(?:\.\d+)?/g); return !!d && d.every((x) => ` ${heard.replace(/[^\d.]+/g, ' ')} `.includes(` ${x} `)); };
       // The team's own terms may be spelled right here though the captions misheard them.
       const known = (v) => { const rest = terms.reduce((r, w) => r.split(w).join('|'), plain(v)); return rest !== plain(v) && rest.split('|').map((x) => x.trim()).filter(Boolean).every(said); };
-      for (const v of item.values) if (!said(v.value) && !known(v.value)) hold(`“${v.value}” was never said or typed in exactly that form.`);
+      for (const v of item.values) if (!said(v.value) && !known(v.value)) { hold(`“${v.value}” was never said or typed in exactly that form.`, null, digits(v.value)); if (digits(v.value)) item.holds.at(-1).value = v.value; }
     }
     if (VAGUE.test(item.change) && !item.screens.length) hold('It isn’t clear which thing was meant.');
     const text = [item.change, ...item.values.map((v) => v.value), ...item.quotes.map((q) => q.quote)].join(' \n ');
@@ -295,9 +308,6 @@ export function applySecondLook(result, tl, second) {
 }
 
 // What the person decided on the review page.
-const REFUSES = /^\W*(?:(?:no|nope|nah|nahi|no thanks|please|just|ok|okay|sorry|not (?:yet|now|this(?: one)?|at all)|later|maybe later|don'?t|do not|never|cancel|skip|drop|leave|ignore|remove from the list|build|do|make|change|it|this|that|out|as it is|alone|for now|anything|keep|stay|same|mat karo|rehne do|abhi nahi|नहीं|मत करो|रहने दो|अभी नहीं)(?:[\s,.!]+|$))+$/iu;
-const NO_WORD = /\b(?:no|nope|nah|nahi|not|later|don'?t|do not|never|cancel|skip|drop|leave|ignore|mat|rehne|as it is|the same)\b|नहीं|मत|रहने/iu;
-export const refuses = (x) => { const v = String(x || '').replace(/[’‘]/g, "'").trim(); return !!v && REFUSES.test(v) && NO_WORD.test(v); };
 export function applyAnswers(items, answers = {}) {
   return items.map((item) => {
     const a = answers[item.id];
@@ -306,19 +316,21 @@ export function applyAnswers(items, answers = {}) {
     if (a.anyway) item = { ...item, anyway: true };
     if (a.twice) item = { ...item, twice: true };
     if (a.again) item = { ...item, again: a.again };
-    if (a.do === 'skip' || (a.do === 'build' && !a.anyway && !a.twice && refuses(a.text) && !item.options.includes(t(a.text, 1500)))) return { ...item, status: item.status === 'finalized' || item.status === 'conflict' ? 'skipped' : item.status };
+    const out = { ...item, status: item.status === 'finalized' || item.status === 'conflict' ? 'skipped' : item.status };
+    if (a.do === 'skip') return out;
     if (a.do === 'build') {
+      const asked = a.asked || (item.question && a.text ? { question: item.question, options: inOrder(item.options, item.suggest) } : undefined);
       let text = t(a.text, 1500);
       const said = text; // word for word, also when it adds nothing to the task
-      const asked = item.question && text ? { question: item.question, options: item.options } : undefined;
-      // "The second one", "2": the option itself.
-      const nth = /^\W*(?:the |option |number |no\.? )*(?:(\d)|(first|1st|pehla|pehli)|(second|2nd|doosra|doosri)|(third|3rd|teesra)|(last))(?: (?:one|option|wala|wali))?\W*$/i.exec(text);
-      if (nth && item.options.length > 1) { const n = nth[1] ? +nth[1] : nth[2] ? 1 : nth[3] ? 2 : nth[4] ? 3 : item.options.length; if (item.options[n - 1]) text = item.options[n - 1]; }
-      if (text && text === item.none) return { ...item, status: item.status === 'finalized' || item.status === 'conflict' ? 'skipped' : item.status };
-      const yes = /^(?:[^\p{L}\p{N}]|(?:yes|yep|yeah|yup|ok|okay|sure|haan|han|ji|हाँ|हां|जी|please|correct|agreed|right|that'?s (?:right|correct|fine)|that is (?:right|correct|fine)|theek hai|thik hai|ठीक है|kar do|करो|कर दो|build it|do it|go ahead|as agreed)(?!\p{L}))+$/iu.test(text);
+      const r = readReply(text, { options: item.options, suggest: item.suggest, none: item.none });
+      const w = a.where ? readReply(a.where) : null;
+      // "No" to a side question, such as "the tab title too?", is an answer and not a refusal.
+      if (!a.anyway && !a.twice && ((r.kind === 'no' && !(a.reply && !r.hard)) || (w && w.kind === 'no'))) return out;
+      if (r.kind === 'option') text = r.text;
+      if (text && r.kind === 'unclear') return item;
+      const yes = r.kind === 'yes';
       // A bare yes doesn't say which of several.
-      if (yes && item.sorted !== 'finalized' && item.status === 'conflict' && item.options.length > 1) return item;
-      if (yes || text === item.change) text = '';
+      if (yes && item.sorted !== 'finalized' && item.status === 'conflict' && item.options.length > 1) { if (!item.suggest) return item; text = item.suggest; } else if (yes || text === item.change) text = '';
       // An older version that the person now chooses isn't old any more.
       const earlier = item.earlier.filter((e) => !(text && e.value && plain(text).includes(plain(e.value))));
       // An answer about an agreed change adds to it, and wins where the two differ. It never

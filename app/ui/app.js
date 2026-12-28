@@ -175,9 +175,9 @@ function place(m, i) {
 const plainNo = (o) => /^(no|nope|none|leave it out)\W*$/i.test(o);
 function openRow(m, i) {
   const a = m.answers[i.id];
-  const isNo = (o) => o === i.none || plainNo(o);
+  const isNo = (o) => o === i.none || (!i.side && plainNo(o));
   const isWhere = i.kind === 'where';
-  const give = (t) => (i.kind === 'twice' ? { do: 'build', text: i.answer || i.change, twice: true } : isWhere ? { do: 'build', text: i.answer || i.change, where: t } : { do: 'build', text: t });
+  const give = (t) => (i.kind === 'twice' ? { do: 'build', text: i.answer || i.change, twice: true } : { do: 'build', reply: t });
   const field = el('input', { type: 'text', value: isWhere ? i.whereAnswer : a && a.do === 'build' && !i.options.includes(a.text) ? a.text : '', placeholder: isWhere ? 'For example: the price on the menu page' : 'Say it in your own words', 'aria-label': 'Your answer for ' + i.title });
   field.addEventListener('change', go(async () => { if (field.value.trim()) { await api('answer', { id: m.id, item: i.id, answer: give(field.value.trim()) }); await draw(); } }));
   const head = i.kind === 'broke' ? `This broke ${i.failed.join(' and ')}, so it isn’t on the branch.` : i.kind === 'held' ? i.why.join(' ') : i.question || i.change;
@@ -187,7 +187,7 @@ function openRow(m, i) {
   return el('div', { className: 'row' }, text('b', 'name', i.title), el('p', { textContent: head }), before(i),
     (m.sorted.alone ? [] : i.holds.slice(0, 1)).map((x) => [soft(x.why), x.quote && quote(x)]),
     i.suggest && soft(`Suggested: ${i.suggest}.${i.suggestWhy ? ' ' + i.suggestWhy : ''}`),
-    el('div', { className: 'opts' }, options.map((o) => button(o, answer(m, i, isNo(o) ? { do: 'skip' } : give(o)), { 'aria-pressed': String(!!a && a.text === o) })), !options.length && !isWhere && i.change && (i.ask ? button('Allow it', answer(m, i, { do: 'build', text: i.answer, anyway: true })) : button(i.kind === 'question' ? 'Build it' : 'Try again', answer(m, i, { do: 'build', text: i.kind === 'question' ? '' : i.answer, again: i.kind === 'question' ? undefined : Date.now() }))), !options.some(isNo) && button('Leave it out', answer(m, i, { do: 'skip' })), i.kind !== 'twice' && !own && button('Something else', () => { opened.add('own' + i.id); box.classList.remove('hide'); field.focus(); })),
+    el('div', { className: 'opts' }, options.map((o) => button(o, answer(m, i, isNo(o) ? { do: 'skip' } : give(o)), { 'aria-pressed': String(!!a && (isWhere ? a.where : a.text) === o) })), !options.length && !isWhere && i.change && (i.ask ? button('Allow it', answer(m, i, { do: 'build', text: i.answer, anyway: true })) : button(i.kind === 'question' ? 'Build it' : 'Try again', answer(m, i, { do: 'build', text: i.kind === 'question' ? '' : i.answer, again: i.kind === 'question' ? undefined : Date.now() }))), !options.some(isNo) && button('Leave it out', answer(m, i, { do: 'skip' })), i.kind !== 'twice' && !own && button('Something else', () => { opened.add('own' + i.id); box.classList.remove('hide'); field.focus(); })),
     box,
     i.will && soft(`${a && a.anyway && i.ask ? 'You allowed it. It’s built' : 'Your answer is used'} when you press the button below.`),
     i.kind === 'broke' && i.tail && more('tail' + i.id, 'What failed', () => el('div', { className: 'code' }, el('code', { textContent: i.tail.slice(-1500), style: 'white-space:pre-wrap' }))),
@@ -259,7 +259,7 @@ function mergingNow(m, strong) {
   const publish = m.publishes ? `This will probably put the site online, because ${m.publishes}.` : '';
   const sent = mine && mine.request;
   return el('div', { className: 'end' }, e && text('div', 'note', e.message), e && e.tail && more('mergetail', 'What failed', () => el('div', { className: 'code' }, el('code', { textContent: e.tail, style: 'white-space:pre-wrap' }))), sent && el('div', { className: 'note plain' }, mine.request.url ? ['The branch is online. ', el('a', { href: mine.request.url, target: '_blank', rel: 'noreferrer', textContent: mine.request.opened ? 'See the request' : 'Open the request' })] : `The branch ${r.branch} is online.`),
-    el('div', { className: 'acts', style: 'margin-top:0' }, e && e.kind === 'protected' ? button('Open a request for review', async () => { await api('request', { id: m.id }); await draw(); }, { className: top }) : e && ['conflict', 'tests'].includes(e.kind) ? button(`Build again on the latest ${r.baseBranch}`, async () => { await api('rebuild', { id: m.id }); await draw(); }, { className: top }) : button(sent ? 'It’s merged online' : `Merge into ${r.baseBranch}`, async () => { await api('merge', { id: m.id, publishOk: !!publish }); await draw(); }, { className: sent ? '' : top }), text('span', 'soft', sent ? 'Press this after it was merged there.' : e && e.kind === 'tests' ? 'Nothing was merged.' : publish || (paired ? 'Or send “merge it” on Telegram.' : 'The tests run once more before anything is merged.'))));
+    el('div', { className: 'acts', style: 'margin-top:0' }, e && e.kind === 'protected' ? button('Open a request for review', async () => { await api('request', { id: m.id }); await draw(); }, { className: top }) : e && ['conflict', 'tests', 'old', 'gone'].includes(e.kind) ? button(`Build again on the latest ${r.baseBranch}`, async () => { await api('rebuild', { id: m.id }); await draw(); }, { className: top }) : button(sent ? 'It’s merged online' : `Merge into ${r.baseBranch}`, async () => { await api('merge', { id: m.id, publishOk: !!publish }); await draw(); }, { className: sent ? '' : top }), text('span', 'soft', sent ? 'Press this after it was merged there.' : e && e.kind === 'tests' ? 'Nothing was merged.' : publish || (paired ? 'Or send “merge it” on Telegram.' : 'The tests run once more before anything is merged.'))));
 }
 
 function documents(m) {

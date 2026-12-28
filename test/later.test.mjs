@@ -136,3 +136,67 @@ test('stopping before the reviewer has seen an adjustment takes the tick away', 
   try { await W.adjust(m, 'D1', 'say Newer', { use }); } catch {} finally { auditor.say = null; }
   assert.equal(row(m, 'D1').ok, null); assert.ok(row(m, 'D1').unseen);
 });
+test('what waited for a change that is left out gets built', async () => {
+  let n = 0;
+  const d = proj({ ...page, 'package.json': pack('exit 0') });
+  const m = meet([swap('Old', 'New', { edit: () => ({ status: 'unclear', question: 'Which New?', options: ['A', 'B'], suggest: '' }) }), paragraph({ after: ['D1'], edit: (put) => { n++; put('index.html', (s) => s.replace('Two', 'Second')); } })]);
+  assert.deepEqual(await go(m, d), { D1: 'question', D2: 'held-up' });
+  m.answers = { D1: { do: 'skip' } };
+  assert.equal((await go(m, d)).D2, 'done'); assert.equal(n, 1);
+});
+test('put back after the merge it was in was undone: main gets it again', async () => {
+  const d = proj({ ...page, 'package.json': pack('exit 0') });
+  const m = meet([swap('Old', 'New'), paragraph({ status: 'conflict' })]);
+  await go(m, d); ok(m); await G.merge(m);
+  said(m, 'D2', { text: 'Second' }); await go(m, d);
+  await G.undoMerge(m); assert.equal(state(m).D1, 'undone'); assert.match(show(d, 'main'), /Old/);
+  await W.bringBack(m, 'D1', { use });
+  assert.deepEqual(state(m), { D2: 'done', D1: 'done' });
+  ok(m); await G.merge(m); assert.match(show(d, 'main'), /New/); assert.match(show(d, 'main'), /Second/);
+});
+test('building again after a conflict stays with the branch it was for', async () => {
+  const d = proj({ ...page, 'package.json': pack('exit 0') });
+  const far = online(d);
+  const m = meet([swap('Old', 'New')]); await go(m, d); ok(m);
+  far.push('index.html', page['index.html'].replace('Old', 'Ravi'));
+  assert.match(await why(G.merge(m)), /^conflict/);
+  sh(d, 'switch', '-qc', 'my-feature');
+  Object.assign(does.D1, { places: [['index.html', '<h1>Ravi</h1>']], edit: (put) => put('index.html', (s) => s.replace('Ravi', 'New')) });
+  await W.build(m, d, { use, fresh: await G.latest(m) }); await W.audit(m, { use });
+  assert.equal(m.run.baseBranch, 'main'); ok(m); await G.merge(m);
+  assert.match(sh(far.far, 'show', 'main:index.html'), /New/);
+});
+test('a meeting branch that was tidied away comes back', async () => {
+  const d = proj({ ...page, 'package.json': pack('exit 0') });
+  const m = meet([swap('Old', 'New')]); await go(m, d); ok(m); await G.merge(m);
+  sh(d, 'branch', '-qD', m.run.branch); await G.undoMerge(m);
+  ok(m); await G.merge(m); assert.match(show(d, 'main'), /New/);
+});
+test('main was rewritten since: it says so, and building again helps', async () => {
+  const d = proj({ ...page, 'package.json': pack('exit 0') });
+  const far = online(d);
+  fs.writeFileSync(path.join(d, 'b.txt'), 'mine\n'); sh(d, 'commit', '-qam', 'mine');
+  const m = meet([swap('Old', 'New')]); await go(m, d); ok(m);
+  assert.match(await why(G.merge(m)), /^unpushed/);
+  far.push('c.txt', 'c'); sh(d, 'pull', '-q', '--rebase'); sh(d, 'push', '-q');
+  assert.match(await why(G.merge(m)), /^old/);
+  await W.build(m, d, { use, fresh: await G.latest(m) }); await W.audit(m, { use }); ok(m); await G.merge(m);
+  assert.match(sh(far.far, 'show', 'main:index.html'), /New/);
+});
+test('taken back online with a revert: undo sees it, and merging again brings it back', async () => {
+  const d = proj({ ...page, 'package.json': pack('exit 0') });
+  const far = online(d);
+  const m = meet([swap('Old', 'New')]); await go(m, d); ok(m); const g = await G.merge(m);
+  sh(far.o, 'pull', '-q'); sh(far.o, 'revert', '--no-edit', '-m', '1', g.commit); sh(far.o, 'push', '-q');
+  const u = await G.undoMerge(m); assert.ok(u.already);
+  ok(m); await G.merge(m); assert.match(sh(far.far, 'show', 'main:index.html'), /New/);
+  // The answer to that last push was lost: asking again finds it there.
+  const r = m.run; r.merged = { ...r.merged, undone: { commit: u.undone.commit, at: 'x' } }; r.checked = { commit: r.head, at: 'x' }; m.run = r;
+  assert.ok((await G.merge(m)).already);
+});
+test('one unlucky run without the change doesn’t excuse a change that breaks a test', async () => {
+  const flag = path.join(process.env.HOME, 'unlucky-once');
+  const d = proj({ ...page, 'package.json': pack(`node -e "const fs=require('fs');const f='${flag.replaceAll('\\', '/')}';if(fs.readFileSync('index.html','utf8').includes('New')){fs.writeFileSync(f,'');process.exit(1)}if(fs.existsSync(f)){fs.rmSync(f);process.exit(1)}"`) });
+  const m = meet([swap('Old', 'New')]);
+  try { assert.equal((await go(m, d)).D1, 'broke'); } finally { fs.rmSync(flag, { force: true }); }
+});
