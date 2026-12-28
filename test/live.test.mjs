@@ -1,0 +1,124 @@
+// The manners of the teammate in a call, played out on a made-up clock. The AI is a stand-in
+// that always answers the same, so this tests the rules around it.
+import assert from 'node:assert';
+import test from 'node:test';
+import { Seat } from '../app/lib/live.mjs';
+
+const VIEW = { raise: true, kind: 'missing', topic: 'delivery fee', say: 'Nobody has said what the delivery fee is above eight kilometres. That’s needed before it can be built.', sure: true, line: '', quote: 'deliver up to eight kilometres', file: '', line_text: '', older: '', pending: 'none' };
+function call({ view = VIEW, answer = ['The header is shared', ' by all five pages. ', 'So it changes everywhere.'], people = ['Asha Rao', 'Ravi'], ...o } = {}) {
+  let now = 1.7e12;
+  const sent = [];
+  const seen = [];
+  const talk = { asked: [], hushed: 0, async ask(p, on) { this.asked.push(p); if (answer instanceof Error) throw answer; for (const a of answer) { on(a); await null; } }, hush() { this.hushed++; }, close() { this.closed = true; } };
+  const seat = new Seat({ name: 'Claude (AI)', now: () => now, send: (x) => sent.push(x), talk, speak: async (t) => Buffer.from(t), think: async (p, c) => { seen.push(p); const v = typeof view === 'function' ? view(p, seen.length, c) : view; if (v instanceof Error) throw v; return v; }, ...o });
+  seat.setPeople(people);
+  let k = 0;
+  const c = {
+    seat, sent, seen, talk,
+    async wait(ms) { for (let t = 0; t < ms; t += 250) { now += 250; await seat.tick(); await new Promise((r) => setImmediate(r)); } },
+    async say(speaker, text, pause = 3000) { const key = 'k' + ++k; const w = text.split(' '); for (let i = 3; i < w.length; i += 4) { seat.words({ key, speaker, text: w.slice(0, i).join(' ') }); now += 400; await seat.tick(); } seat.words({ key, speaker, text }); await c.wait(pause); },
+    async talkAbout() { for (const [s, x] of [['Asha Rao', 'Let’s talk about the delivery page.'], ['Ravi', 'Right now it says five kilometres.'], ['Asha Rao', 'We could deliver up to eight kilometres.'], ['Ravi', 'That works with the new scooter.'], ['Asha Rao', 'Good, then the page says eight.'], ['Ravi', 'I’ll tell the drivers about the change.']]) await c.say(s, x); await c.wait(50000); await c.say('Ravi', 'So the text on the page changes.'); await c.wait(4000); },
+    did: (what) => sent.filter((x) => x.do === what),
+    async speaks(end = 'ended', after = 600) { const s = sent.filter((x) => x.do === 'say').pop(); if (!s) return; now += after; seat.spoke({ id: s.id, what: 'started' }); await c.wait(500); seat.spoke({ id: s.id, what: end }); },
+  };
+  return c;
+}
+const spoken = (c) => c.did('say').flatMap((x) => x.clips.map(String)).join(' ');
+const OTHER = ['Now the hiring plan.', 'We need one more designer by March.', 'Meera knows somebody from her last company.', 'Her salary would be fine for us.', 'Then the office party next week.', 'I booked the place on the corner.', 'Everyone brings a small present.', 'The band starts around eight.', 'Parking is behind the building there.', 'Nikhil is coming with his family.'];
+
+test('raises its hand, speaks only when invited, shows what it stands on, then is quiet', async () => {
+  const c = call(); await c.talkAbout();
+  assert.equal(c.did('raise').length, 1); assert.equal(c.did('say').length, 0, 'not a word without being asked');
+  await c.say('Asha Rao', 'OK Claude, go ahead.', 700); assert.match(spoken(c), /delivery fee is above eight/); assert.equal(c.did('say').length, 1);
+  await c.speaks(); assert.ok(c.did('lower').length >= 1); assert.match(c.did('chat')[0].text, /Asha Rao: “deliver up to eight kilometres”/);
+  await c.wait(60000); assert.equal(c.did('say').length, 1); assert.equal(c.did('raise').length, 1);
+});
+test('only mentioned, or somebody else is asked: it stays quiet', async () => {
+  const c = call(); await c.talkAbout();
+  for (const s of ['I asked Claude about it yesterday.', 'Go ahead, Ravi.', 'What do you think, Meera?', 'The cloud bill is due.']) await c.say('Asha Rao', s, 1000);
+  assert.equal(c.did('say').length, 0); assert.equal(c.did('lower').length, 0);
+});
+test('nobody asks and the talk moves on: the hand goes down and the point is kept', async () => {
+  const c = call(); await c.talkAbout();
+  for (const [i, s] of OTHER.entries()) await c.say(i % 2 ? 'Ravi' : 'Asha Rao', s, 5000);
+  assert.equal(c.did('lower').length, 1); assert.equal(c.did('say').length, 0); assert.match(c.seat.unsaid[0].why, /moved on|nobody asked/); assert.match(c.seat.unsaid[0].say, /delivery fee/);
+});
+test('invited just after the topic changed: it says what it goes back to', async () => {
+  const c = call(); await c.talkAbout();
+  for (const s of OTHER.slice(0, 4)) await c.say('Ravi', s, 2500);
+  await c.say('Asha Rao', 'Claude, go ahead.', 700); assert.match(spoken(c), /^Going back to delivery fee\. Nobody/);
+});
+test('somebody makes the point first: the hand goes down, also at the last moment', async () => {
+  const c = call(); await c.talkAbout();
+  await c.say('Ravi', 'Wait, nobody has said what the delivery fee is above eight kilometres, that is needed to build it.', 0);
+  await c.say('Asha Rao', 'Claude, go ahead.', 1500);
+  assert.doesNotMatch(spoken(c), /Nobody has said/); assert.match(c.seat.unsaid[0].why, /said it already/);
+});
+test('invited, then told to wait: not a word, and a new invitation works', async () => {
+  const c = call(); await c.talkAbout();
+  c.seat.words({ key: 'x', speaker: 'Asha Rao', text: 'Claude go ahead' }); await c.wait(250); c.seat.words({ key: 'x', speaker: 'Asha Rao', text: 'Claude go ahead, no wait, hold on Claude.' }); await c.wait(3000);
+  assert.equal(c.did('say').length, 0); assert.equal(c.did('lower').length, 0, 'the hand stays up');
+  await c.say('Asha Rao', 'Okay now Claude, go ahead.', 700); assert.equal(c.did('say').length, 1);
+});
+test('told to stop while it speaks: stops, and doesn’t start again', async () => {
+  const c = call(); await c.talkAbout(); await c.say('Asha Rao', 'Claude, go ahead.', 700);
+  c.seat.spoke({ id: c.did('say')[0].id, what: 'started' }); await c.say('Ravi', 'Okay thanks Claude', 500);
+  assert.equal(c.did('hush').length, 1); await c.wait(20000); assert.equal(c.did('say').length, 1); assert.equal(c.did('chat').length, 0);
+});
+test('talked over: the browser stops it, and the point is kept for later', async () => {
+  const c = call(); await c.talkAbout(); await c.say('Asha Rao', 'Claude, go ahead.', 700); await c.speaks('stopped'); await c.wait(5000);
+  assert.equal(c.did('say').length, 1); assert.equal(c.seat.unsaid[0].why, 'it was interrupted');
+});
+test('a surprise question: starts with the first sentence and takes no more than its limit', async () => {
+  const c = call({ answer: ['The header is shared by all five pages. ', 'One more sentence that goes on and on with many words so that it is far too long for a call. '.repeat(6)] });
+  await c.say('Ravi', 'Claude, is the header the same on every page?', 2500);
+  const says = c.did('say'); assert.equal(String(says[0].clips[0]), 'The header is shared by all five pages.'); assert.ok(spoken(c).split(' ').length <= 75); assert.equal(says.pop().more, false);
+  assert.match(c.talk.asked[0], /Ravi: Claude, is the header the same/);
+});
+test('its own voice under a person’s name isn’t heard as that person', async () => {
+  const c = call(); await c.talkAbout(); await c.say('Asha Rao', 'Claude, go ahead.', 700); await c.speaks();
+  await c.say('Ravi', 'nobody has said what the delivery fee is above eight kilometres that’s needed', 500);
+  assert.equal(c.seat.lines.at(-1).echo, true);
+  const raw = c.seat.clean({ startedAt: new Date(1.7e12).toISOString(), entries: [{ kind: 'speech', t: c.seat.lines.at(-1).t, speaker: 'Ravi', text: 'nobody has said what the delivery fee is above eight kilometres that’s needed' }, { kind: 'speech', t: 1, speaker: 'Ravi', text: 'Yes, let’s do that.' }] });
+  assert.deepEqual(raw.entries.map((e) => e.speaker), ['Claude (AI)', 'Ravi']); assert.deepEqual(raw.ai, ['Claude (AI)']);
+});
+test('a person with nearly its name: it listens only to “AI”', async () => {
+  const c = call({ people: ['Claude Martin', 'Asha Rao'] }); await c.talkAbout();
+  await c.say('Asha Rao', 'Claude, go ahead.', 1000); assert.equal(c.did('say').length, 0); assert.match(c.seat.note, /Claude Martin/);
+  await c.say('Asha Rao', 'AI, go ahead.', 1000); assert.equal(c.did('say').length, 1);
+});
+test('somebody lowers its hand: it accepts that and doesn’t raise it for the same point', async () => {
+  const c = call({ rules: { apart: 1000 } }); await c.talkAbout(); c.seat.hand(true); await c.wait(500); c.seat.hand(false);
+  assert.match(c.seat.unsaid[0].why, /lowered/); await c.wait(60000); await c.talkAbout(); assert.equal(c.did('raise').length, 1);
+});
+test('no raise-hand button, no microphone: nothing breaks', async () => {
+  const c = call(); await c.talkAbout(); c.seat.raiseFailed(); assert.equal(c.seat.pending, null); assert.equal(c.seat.unsaid.length, 1);
+  const d = call(); await d.talkAbout(); await d.say('Asha Rao', 'Claude, go ahead.', 700); d.seat.spoke({ id: d.did('say')[0].id, what: 'nomic' }); assert.match(d.did('chat')[0].text, /delivery fee is above eight[\s\S]*“deliver up to eight/);
+});
+test('the plan’s limit runs out: it keeps listening, says so once when asked', async () => {
+  const limit = Object.assign(new Error('limit'), { kind: 'limit' });
+  const c = call({ view: limit, answer: limit }); await c.talkAbout(); assert.equal(c.did('raise').length, 0); assert.match(c.seat.note, /limit/); const n = c.seen.length;
+  await c.talkAbout(); assert.equal(c.seen.length, n, 'it doesn’t keep trying'); await c.say('Ravi', 'Claude, which page is it?', 2000); assert.match(spoken(c), /can’t answer that right now/);
+  await c.speaks(); await c.say('Ravi', 'Claude, which page is it?', 2000); assert.equal(c.did('say').length, 1);
+});
+test('the call ends with its hand up, or while it speaks', async () => {
+  const c = call(); await c.talkAbout(); c.seat.end(); assert.equal(c.seat.unsaid[0].why, 'the call ended'); await c.wait(3000); c.seat.words({ key: 'z', speaker: 'Asha Rao', text: 'Claude, go ahead.' }); await c.wait(2000); assert.equal(c.did('say').length, 0);
+  const d = call(); await d.talkAbout(); await d.say('Asha Rao', 'Claude, go ahead.', 700); d.seat.end(); d.seat.spoke({ id: 'V1', what: 'stopped' }); assert.equal(d.talk.closed, true);
+});
+test('captions that come late or are rewritten don’t make it speak twice', async () => {
+  const c = call(); await c.talkAbout(); const w = (t) => c.seat.words({ key: 'r', speaker: 'Asha Rao', text: t });
+  w('ok cloud go'); await c.wait(250); w('OK, Claude, go ahead.'); await c.wait(900); w('OK, Claude. Go ahead.'); await c.wait(900); assert.equal(c.did('say').length, 1);
+});
+test('at most a few hands in a call, and small talk costs nothing', async () => {
+  let n = 0; const c = call({ rules: { apart: 1000, up: 2000 }, view: () => ({ ...VIEW, topic: ['fee', 'colour', 'phone', 'form', 'logo', 'menu'][n], say: `This one is about something quite different, point ${['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot'][n++]} here.` }) });
+  for (let i = 0; i < 6; i++) await c.talkAbout(); assert.equal(c.did('raise').length, 3); assert.ok(c.seen.length <= 4);
+  const d = call(); for (const s of [...OTHER.slice(4), ...OTHER.slice(4)]) await d.say('Ravi', s, 9000); assert.equal(d.seen.length, 0);
+});
+test('a view that stands on nothing, gives something away or claims to be human is kept to itself', async () => {
+  for (const bad of [{ quote: 'nobody ever said this' }, { kind: 'clash_code', file: 'src/a.ts', line_text: 'x' }, { say: 'As a human I would rather keep the delivery distance short, honestly speaking.' }, { say: 'The api_key is in the settings file, so anyone can use it for this.' }, { kind: 'clash_older', older: 'E1' }, { say: 'Yes.' }]) { const c = call({ view: { ...VIEW, ...bad }, open: false }); await c.talkAbout(); assert.equal(c.did('raise').length, 0, JSON.stringify(bad)); }
+});
+test('with outsiders possible it gets no code and no older decisions', async () => {
+  const older = [{ id: 'E1', title: 'delivery page', status: 'finalized', change: 'Secret older plan', meeting: 'M', date: '2026-12-01' }];
+  const c = call({ older }); await c.talkAbout(); assert.doesNotMatch(c.seen[0], /Secret older plan/); await c.say('Ravi', 'Claude, what about the delivery distance page?', 1500); assert.doesNotMatch(c.talk.asked[0], /Secret older/);
+  const d = call({ older, open: true }); await d.talkAbout(); assert.match(d.seen[0], /Secret older plan/);
+});
