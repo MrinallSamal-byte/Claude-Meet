@@ -88,7 +88,7 @@ async function voicePage() {
 Object.assign(does, {
   pair: async ({ code }) => {
     const m = /^\s*(\d{4,5})-([a-f0-9]{32})\s*$/.exec(code || '');
-    if (!m) throw new Error('This isn’t a pairing code. Copy it from the app’s “Its own seat” page.');
+    if (!m) throw new Error('This isn’t a pairing code. Copy it from the app’s settings, under “Joining calls by itself”.');
     await chrome.storage.local.set({ pair: { port: +m[1], key: m[2] } });
     try { const r = await app('hello', { pairing: true }); await voicePage(); return r; } catch (e) { console.warn('pairing:', e.message); await chrome.storage.local.remove('pair'); throw new Error(e.message === 'wrong code' ? 'The app doesn’t know this code. Copy the new one.' : 'The app isn’t running on this computer. Start it and try again.'); }
   },

@@ -97,7 +97,7 @@ test('no raise-hand button, no microphone: nothing breaks', async () => {
 });
 test('no microphone for a surprise question: the whole answer goes into the chat', async () => {
   let go; const c = call(); c.talk.ask = async (p, on) => { on('The header is shared by all pages. '); await new Promise((r) => { go = r; }); on('So it changes everywhere.'); };
-  await c.say('Ravi', 'Claude, is the header the same on every page?', 1500); c.seat.spoke({ id: c.did('say')[0].id, what: 'nomic' }); go(); await c.wait(500);
+  c.seat.words({ key: 'q', speaker: 'Ravi', text: 'Claude, is the header the same on every page?' }); c.seat.due.at = 0; const t = c.seat.tick(); await new Promise((r) => setTimeout(r, 5)); c.seat.spoke({ id: c.did('say')[0].id, what: 'nomic' }); go(); await t;
   assert.equal(c.did('chat')[0].text, 'The header is shared by all pages. So it changes everywhere.');
 });
 test('the plan’s limit runs out: it keeps listening, says so once when asked', async () => {

@@ -43,7 +43,7 @@ export function summary(m) {
   const a = run && run.audit;
   const good = v.built.filter((i) => i.ok).length;
   const look = v.built.filter((i) => i.ok === false).length + v.left.filter((i) => i.ok === false).length + (a ? a.extras.length + a.branch.length : 0);
-  return { built: v.built.length, good, look, kept: v.built.filter((i) => i.kept).length, open: v.open.length, left: v.left.length };
+  return { built: v.built.length, good, look, kept: v.built.filter((i) => i.kept).length, open: v.open.length, left: v.left.length, merged: !!(run && run.merged && !run.merged.undone) };
 }
 
 export function html(m) {

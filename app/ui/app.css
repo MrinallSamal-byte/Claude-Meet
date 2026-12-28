@@ -20,6 +20,17 @@ button.link{background:none;padding:0;color:var(--soft);font-weight:400;text-dec
 .acts{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:22px}
 .rows{border-top:1px solid var(--line);margin-top:10px}
 .row{border-bottom:1px solid var(--line);padding:16px 0}
+main:focus{outline:none}
+.name{font-weight:580;overflow-wrap:anywhere;display:block}
+.lead{font-size:17px;margin-top:16px}
+.big{font-size:40px;font-weight:600;letter-spacing:.12em;margin-top:22px;font-variant-numeric:tabular-nums}
+.side{display:flex;gap:10px}
+.choice{display:flex;gap:10px;align-items:baseline;margin-top:14px;cursor:pointer}.choice input{accent-color:var(--ink)}
+.end{margin-top:34px}
+.now{display:flex;justify-content:space-between;gap:14px;align-items:center}
+.mores{margin-top:56px;border-top:1px solid var(--line)}.mores>.more{border-bottom:1px solid var(--line);margin:0}.mores>.more>summary{font-size:15px;color:var(--ink);padding:14px 0;width:100%}.mores>.more>div{padding-bottom:18px}.mores .row:last-child{border-bottom:0}
+ol{padding-left:22px;margin-top:22px;display:grid;gap:14px}ol button{padding:3px 9px;font-size:13px}
+a{color:inherit}
 .pick{display:flex;gap:12px;align-items:flex-start}
 .pick>input{margin:5px 0 0;width:16px;height:16px;accent-color:var(--ink);flex:none}
 .pick>div{flex:1;min-width:0}
@@ -28,12 +39,11 @@ button.link{background:none;padding:0;color:var(--soft);font-weight:400;text-dec
 .tag{font-size:13.5px;color:var(--soft);white-space:nowrap}.tag.ok{color:var(--ok)}.tag.look{color:var(--look)}
 .meeting{all:unset;display:flex;gap:16px;width:100%;box-sizing:border-box;padding:16px 0;cursor:pointer;align-items:baseline}
 .meeting b{flex:1;font-weight:560;min-width:0;overflow-wrap:anywhere}
-.meeting:focus-visible{outline:2px solid var(--accent)}
+.meeting:focus-visible{outline:2px solid var(--accent)}.rows>.meeting{border-bottom:1px solid var(--line)}.rows>.meeting:hover b{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
 details{margin-top:6px}summary{cursor:pointer;color:var(--soft);font-size:14px;width:fit-content}
 blockquote{margin:10px 0 0;padding-left:12px;border-left:2px solid var(--line);overflow-wrap:anywhere}
 time{color:var(--soft);font-variant-numeric:tabular-nums;font-size:13.5px}
 .shot{display:block;max-width:100%;border:1px solid var(--line);border-radius:9px;margin-top:12px}
-.hint{border-color:currentColor!important}
 .hide{display:none!important}ul{margin:6px 0;padding-left:20px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:6px}.two .shot{margin-top:4px;max-height:420px;object-fit:cover;object-position:top;width:100%}figure{margin:0;min-width:0}figcaption{color:var(--soft);font-size:13.5px}
 .note{background:var(--lookfill);color:var(--look);border-radius:9px;padding:10px 13px;margin-top:12px;overflow-wrap:anywhere}
@@ -43,12 +53,10 @@ code{font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow
 .code button{padding:4px 9px;font-size:13px;font-weight:500}
 .opts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .opts button{padding:8px 12px;font-weight:500}.opts button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
-input[type=text],textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:9px;padding:9px 12px;width:100%}
+input:not([type=radio],[type=checkbox],[type=file]),textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:9px;padding:9px 12px;width:100%}
 label.field{display:block;margin-top:14px}label.field>span{display:block;margin-bottom:5px;color:var(--soft);font-size:14px}
 .line{display:grid;grid-template-columns:62px 1fr;gap:12px;padding:6px 0}
 .line>div{overflow-wrap:anywhere}
 #live{position:fixed;left:50%;transform:translateX(-50%);bottom:24px;display:flex;gap:16px;align-items:center;background:var(--ink);color:var(--bg);border-radius:12px;padding:12px 14px 12px 18px;box-shadow:0 10px 34px rgba(0,0,0,.25);max-width:min(640px,calc(100vw - 32px))}
 #live button{background:transparent;color:inherit;border:1px solid currentColor;padding:5px 10px;opacity:.85}
-.drop{border:1.5px dashed var(--line);border-radius:12px;padding:22px;margin-top:28px;color:var(--soft)}
-.drop.over{border-color:var(--ink);color:var(--ink)}
 @media (max-width:560px){main{padding-top:20px}.top{flex-direction:column;gap:2px}.line{grid-template-columns:48px 1fr}}

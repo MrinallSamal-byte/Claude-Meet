@@ -32,10 +32,10 @@ app.whenReady().then(async () => {
 
     // Before the notice nothing may be kept.
     await js(`document.getElementById('cc').click(); M.early = M.say('Asha Rao','This is said before anyone was told'); M.chat('Ravi','typed before the notice', new Date(Date.now()-300000)); 1`);
-    await press('Post notice and start');
+    await press('Tell everyone and start');
     await wait(2500);
     ok('notice is posted in the chat', await js(`M.msgs.some(m=>m.who==='me'&&/note-taking helper/.test(m.text))`));
-    ok('notes are running', /Taking notes/.test(await panel()), await panel());
+    ok('notes are running', /Listening/.test(await panel()), await panel());
 
     await js(`M.say('Asha Rao','This is said before anyone was told and now the price', M.early); 1`);
     await wait(700);
@@ -53,7 +53,7 @@ app.whenReady().then(async () => {
     await js(`M.slide({title:'Home page',label:'Order today',button:'#1a7f5a'}); 1`); await wait(3600);
     await js(`M.slide({title:'Home page'}); 1`); await wait(3600);
     fs.writeFileSync(path.join(out, 'panel-running.png'), (await win.webContents.capturePage()).toPNG());
-    ok('three different screens saved, cursor ignored', /3 saved/.test(await panel()), await panel());
+    await press('More'); ok('three different screens saved, cursor ignored', /3 screens/.test(await panel()), await panel());
 
     // Anyone can pause from the chat.
     await js(`M.chat('Meera','pause notes'); 1`); await wait(900);
@@ -69,7 +69,7 @@ app.whenReady().then(async () => {
     ok('panel says the chat is closed', /Open the chat/.test(await panel()), await panel());
 
     // Finish, then read back what the extension stored.
-    await press('Finish'); await wait(2500);
+    await press('Stop'); await wait(2500);
     const page = new BrowserWindow({ show: false, webPreferences: { session: ses } });
     await page.loadURL(`chrome-extension://${ext.id}/meetings.html`);
     await wait(500);
@@ -99,17 +99,15 @@ app.whenReady().then(async () => {
     await page.loadURL(`chrome-extension://${ext.id}/meetings.html?id=${encodeURIComponent(stored.id)}`); page.show(); await wait(700);
     fs.writeFileSync(path.join(out, 'meeting-page.png'), (await page.webContents.capturePage()).toPNG());
 
-    // Second run: another language, no named region, silent seat, late joiner.
+    // Second run: another language, no named region.
     await win.loadURL('https://meet.google.com/abc-defg-hij'); await wait(1600);
-    await js(`(()=>{const c=[...${P}.shadowRoot.querySelectorAll('input[type=checkbox]')][0];c.click()})(); 1`); await wait(500);
-    ok('silent seat turns mic and camera off', await js(`document.getElementById('mic').dataset.isMuted==='true'&&document.getElementById('camb').dataset.isMuted==='true'`));
     await js(`M.lang='कैप्शन'; 1`);
     await press('told everyone'); await wait(1200);
-    await js(`M.say('Asha Rao','Second call works too'); 1`); await wait(900);
-    ok('captions found in a Hindi page', /1 turn/.test(await panel()), await panel());
+    await js(`M.say('Asha Rao','Second call works too'); 1`); await wait(900); await press('More'); await wait(200);
+    ok('captions found in a Hindi page', /1 turn,/.test(await panel()), await panel());
     await js(`(()=>{const r=M.region();r.removeAttribute('role');r.removeAttribute('aria-label');})(); 1`); await wait(10500);
     const p2 = await panel();
-    ok('says so when captions vanish', /Not found/.test(p2) && /Point to them/.test(p2), p2);
+    ok('says so when captions vanish', /Captions are off/.test(p2) && /Point to them/.test(p2), p2);
     await press('Point to them'); await wait(200);
     const box = await js(`(()=>{const r=document.querySelector('.turn .w').getBoundingClientRect();return [r.left+5,r.top+5]})()`);
     win.webContents.sendInputEvent({ type: 'mouseDown', x: Math.round(box[0]), y: Math.round(box[1]), button: 'left', clickCount: 1 });

@@ -22,13 +22,24 @@ function sampleProject(where) {
   fs.cpSync(path.join(samples, 'bakery'), where, { recursive: true });
   fs.renameSync(path.join(where, 'gitignore.txt'), path.join(where, '.gitignore'));
   const git = (...a) => execFileSync('git', a, { cwd: where, stdio: 'pipe' });
-  git('init', '-q');
+  git('init', '-q', '-b', 'main');
   git('config', 'user.name', 'Sample');
   git('config', 'user.email', 'sample@example.com');
   git('config', 'commit.gpgsign', 'false');
   git('add', '-A');
   git('commit', '-qm', 'Bakery site');
   return where;
+}
+
+// The address of the app when it's open already.
+async function running(mark, port) {
+  try {
+    const { url } = JSON.parse(fs.readFileSync(mark, 'utf8'));
+    const u = new URL(url);
+    if (u.hostname !== '127.0.0.1' || Number(u.port) !== port) return null;
+    const r = await fetch(u.origin + '/api/state', { headers: { 'x-teammate': u.hash.slice(1) }, signal: AbortSignal.timeout(4000) });
+    return r.ok ? url : null;
+  } catch { return null; }
 }
 
 async function open(demo) {
@@ -47,7 +58,23 @@ async function open(demo) {
     process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
   }
   const { serve } = await import('../lib/server.mjs');
-  const s = await serve({ port: Number(flag('port')) || 0, demo: engine });
+  const { home, settings, saveSettings } = await import('../lib/work.mjs');
+  const mark = path.join(home(), 'open.json');
+  // The app keeps its port, because the teammate's Chrome profile is paired with it.
+  const wish = Number(flag('port')) || (demo ? 0 : settings().port || 0);
+  let s;
+  try { s = await serve({ port: wish, demo: engine }); } catch (e) {
+    if (e.code !== 'EADDRINUSE' || flag('port')) throw e.code === 'EADDRINUSE' ? new Error('This port is in use by another program.') : e;
+    const url = await running(mark, wish);
+    if (url) { say('Meet Teammate is already open.'); return show(url); }
+    s = await serve({ port: 0, demo: engine });
+    if (settings().seatProfile) say('Another program uses the app’s usual port. Pair the teammate’s Chrome profile again with the new code in Settings.');
+  }
+  if (!demo) {
+    if (!flag('port')) saveSettings({ port: s.server.address().port });
+    fs.writeFileSync(mark, JSON.stringify({ url: s.url }), { mode: 0o600 });
+    process.on('exit', () => { try { if (JSON.parse(fs.readFileSync(mark, 'utf8')).url === s.url) fs.rmSync(mark); } catch {} });
+  }
   say(`Meet Teammate is open at ${s.url}\nKeep this window open while you use it. Press Ctrl+C to close it.`);
   show(s.url);
   for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(0));
@@ -65,8 +92,21 @@ const commands = {
     say(`Node.js ${process.versions.node}: ready`);
     say(find('git') ? 'Git: ready' : 'Git: not found. Install it from git-scm.com.');
     for (const e of list) say(`${e.name}: ${!e.installed ? 'not installed' : e.risk ? 'not safe to use. ' + e.risk : e.signedIn === false ? 'installed, not signed in. ' + e.signIn : e.signedIn ? 'ready' : 'installed. Whether it’s signed in shows on the first use'}`);
+    const { chrome } = await import('../lib/shots.mjs');
+    const { voice, quit } = await import('../lib/voice.mjs');
+    say(chrome() ? 'Chrome: ready' : 'Chrome: not found. The before and after pictures and joining by itself need it.');
+    say(`Voice: ${voice().name}`); quit();
     const u = choose(list, settings());
     say(u.build ? `${u.build} will build, ${u.audit} will check.` : 'Install and sign in to one of the two AI programs to go on.');
+  },
+
+  // The natural voice is a download, so it's only fetched when asked for.
+  async voice() {
+    const { install, speak, voice, quit } = await import('../lib/voice.mjs');
+    if (rest[0] === 'natural') return install(say);
+    const wav = await speak('Hi, I’m your teammate. This is how I sound in your calls.');
+    const out = path.join(os.tmpdir(), 'teammate-voice.wav'); fs.writeFileSync(out, wav);
+    say(`Using ${voice().name}. A sample is in ${out}`); quit(); show(out);
   },
 
   // Sorts sample meetings with known right answers, using the person's own AI program.
@@ -100,6 +140,8 @@ const commands = {
     say(`teammate            open the review page
 teammate demo       try it with a sample meeting, no AI and no sign-in
 teammate doctor     see what is ready on this computer
+teammate voice      hear its voice
+teammate voice natural    get a more natural one, about 400 MB
 teammate score      test your AI program on sample meetings with known answers
 teammate run FILE --project FOLDER    do everything in one go`);
   },

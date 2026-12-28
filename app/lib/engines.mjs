@@ -6,6 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { cleanEnv, find, run, target } from './proc.mjs';
 
+const set = (name, cmd) => (process.env[name] ? (fs.existsSync(process.env[name]) ? process.env[name] : null) : find(cmd));
+
 export class EngineError extends Error {
   constructor(kind, message) { super(message); this.kind = kind; }
 }
@@ -58,7 +60,7 @@ const claude = {
   models: { sort: 'haiku', check: 'sonnet', locate: 'sonnet', build: 'sonnet', audit: 'opus', recall: 'haiku', write: 'haiku', opinion: 'sonnet' },
   signIn: 'Open a terminal, type claude, and sign in with your Claude account.',
   install: 'https://code.claude.com/docs/en/setup',
-  file: () => process.env.MEET_TEAMMATE_CLAUDE || find('claude'),
+  file: () => set('MEET_TEAMMATE_CLAUDE', 'claude'),
   args(job) {
     const tools = job.edit ? 'Read,Edit,Write,Glob,Grep' : job.look ? 'Read,Glob,Grep' : '';
     return ['-p', '--output-format', 'stream-json', '--verbose', '--json-schema', JSON.stringify(job.schema), '--model', job.model, '--tools', tools, '--restricted', '--strict-mcp-config', '--no-session-persistence', '--disable-slash-commands', '--permission-mode', job.edit ? 'acceptEdits' : 'dontAsk', '--permission-prompts', 'none', ...(job.edit ? [] : ['--system-prompt', PLAIN]), ...(job.folders || []).flatMap((f) => ['--add-dir', f])];
@@ -91,7 +93,7 @@ const antigravity = {
   models: {}, // empty: whatever the plan offers first
   signIn: 'Open a terminal, type agy, and sign in with your Google account.',
   install: 'https://antigravity.google/docs/cli',
-  file: () => process.env.MEET_TEAMMATE_AGY || find('agy'),
+  file: () => set('MEET_TEAMMATE_AGY', 'agy'),
   // Its terminal can't be removed, so refuse to start when the person's own settings would
   // let it run commands without asking. Those settings are read, never changed.
   unsafe(home = os.homedir()) {

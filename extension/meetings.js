@@ -55,7 +55,7 @@ async function list() {
   const all = await ask({ do: 'list' });
   main.replaceChildren(...[
     el('h1', { textContent: 'Your meetings' }),
-    el('p', { textContent: all.length ? 'Saved in this browser only.' : 'None yet. Join a Google Meet call and press “Post notice and start” in the small panel at the bottom left.' }),
+    el('p', { textContent: all.length ? 'Saved in this browser only.' : 'None yet. In a Google Meet call, press “Tell everyone and start” in the small panel at the bottom left.' }),
     all.length > 0 && el('ul', {}, ...all.map((m) => el('li', { className: 'm' }, el('button', { onclick: () => { history.pushState(null, '', '?id=' + encodeURIComponent(m.id)); one(m.id); } }, el('b', { textContent: nameOf(m) }), el('span', { textContent: day(m) }))))),
   ].filter(Boolean));
   await chairs();

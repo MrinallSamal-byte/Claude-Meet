@@ -7,7 +7,7 @@
   const CSS = `
   :host{all:initial}
   *{box-sizing:border-box;margin:0;font:inherit;color:inherit;letter-spacing:inherit}
-  .box{position:fixed;left:20px;bottom:96px;z-index:2147483645;width:268px;font:400 13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1b1b19;background:#fbfaf7;border-radius:14px;box-shadow:0 1px 2px rgba(0,0,0,.2),0 12px 32px rgba(0,0,0,.28);overflow:hidden}
+  .box{position:fixed;left:20px;bottom:96px;z-index:2147483645;width:244px;font:400 13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1b1b19;background:#fbfaf7;border-radius:14px;box-shadow:0 1px 2px rgba(0,0,0,.2),0 12px 32px rgba(0,0,0,.28);overflow:hidden}
   .box.small{width:auto}
   .head{display:flex;align-items:center;gap:8px;padding:11px 8px 11px 14px;cursor:grab;user-select:none}
   .head b{font-weight:600;flex:1}
@@ -25,14 +25,10 @@
   button.link{background:none;padding:0;text-align:left;font-weight:400;color:#55534b;text-decoration:underline;text-underline-offset:2px}
   button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #2d5bd7;outline-offset:2px}
   .row{display:flex;gap:8px}.row>*{flex:1}
-  dl{display:grid;grid-template-columns:68px 1fr;gap:5px 8px}
-  dt{color:#55534b}dd{text-align:right;font-variant-numeric:tabular-nums}
-  .warn{color:#8f4f00}
+  .body.in{padding:0}.links{display:flex;justify-content:space-between}
   .say{background:#fdf1dc;color:#6b3d00;border-radius:8px;padding:8px 10px}
-  label{display:flex;gap:8px;align-items:flex-start;color:#55534b}
-  label input{margin-top:3px}
   select{width:100%;border:1px solid #dcd9ce;border-radius:8px;padding:7px;background:#fff}
-  @media (prefers-color-scheme:dark){.box{background:#1d1d1b;color:#f1efe8}p,dt,label,button.link,button.bare{color:#a9a69b}textarea,input[type=text],select{background:#262623;border-color:#3b3a35}button{background:#33322e}button:hover{background:#403f39}button.main{background:#f1efe8;color:#1d1d1b}button.main:hover{background:#fff}button.bare,button.link{background:none}button.bare:hover{background:#33322e}.warn{color:#eab566}.say{background:#3a2c12;color:#f3d6a0}.dot{background:#66645c}.on .dot{background:#4cba83}.paused .dot{background:#e0a13b}}`;
+  @media (prefers-color-scheme:dark){.box{background:#1d1d1b;color:#f1efe8}p,button.link,button.bare{color:#a9a69b}textarea,input[type=text],select{background:#262623;border-color:#3b3a35}button{background:#33322e}button:hover{background:#403f39}button.main{background:#f1efe8;color:#1d1d1b}button.main:hover{background:#fff}button.bare,button.link{background:none}button.bare:hover{background:#33322e}.say{background:#3a2c12;color:#f3d6a0}.dot{background:#66645c}.on .dot{background:#4cba83}.paused .dot{background:#e0a13b}}`;
 
   const el = (tag, props, ...kids) => {
     const n = document.createElement(tag);
@@ -51,8 +47,10 @@
     let small = false;
     let problem = '';
     let busy = false;
-    const saved = { notice: NOTICE, name: '', seat: false };
-    storage.get(['notice', 'name', 'seat']).then((v) => { Object.assign(saved, Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined && x !== ''))); draw(); });
+    let words = false; // the notice is open for a look
+    let more = false;
+    const saved = { notice: NOTICE, name: '' };
+    storage.get(['notice', 'name']).then((v) => { Object.assign(saved, Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined && x !== ''))); draw(); });
     const keep = (k, v) => { saved[k] = v; storage.set({ [k]: v }); };
 
     const head = (title, extra) => el('div', { className: 'head' }, el('span', { className: 'dot' }), el('b', { textContent: title }), extra, el('button', { className: 'bare', textContent: small ? '+' : '–', title: small ? 'Open' : 'Make small', 'aria-label': small ? 'Open' : 'Make small', onclick: () => { small = !small; draw(); } }));
@@ -62,7 +60,7 @@
       page.turnCaptionsOn();
       if (how === 'chat' && !(await page.sendChat(saved.notice))) {
         busy = false;
-        problem = 'The notice couldn’t be posted. Copy it into the chat yourself, or tell everyone, then press “I’ve told everyone”.';
+        problem = 'The notice couldn’t be posted. Copy it into the chat yourself, or tell everyone, then press “I’ve told everyone”.'; words = true;
         return draw();
       }
       try { await recorder.start({ how, text: how === 'chat' ? saved.notice : '' }, page.selfName() || saved.name); } catch { problem = 'Notes couldn’t start. Reload this tab and try again.'; }
@@ -71,43 +69,46 @@
     }
 
     function ready() {
-      const needName = !page.selfName();
-      const live = saved.seat ? page.liveDevices() : [];
-      live.forEach((d) => d.button.click());
       return [head('Take notes'), el('div', { className: 'body' },
-        el('p', { textContent: 'Nothing is saved until everyone has been told.' }),
-        el('textarea', { value: saved.notice, 'aria-label': 'Notice for the chat', onchange: (e) => keep('notice', e.target.value.trim() || NOTICE) }),
-        needName && el('input', { type: 'text', value: saved.name, placeholder: 'Your name in this call', 'aria-label': 'Your name in this call', onchange: (e) => keep('name', e.target.value.trim()) }),
+        el('p', { textContent: 'This posts a short notice in the chat, then starts.' }),
+        words && el('textarea', { value: saved.notice, 'aria-label': 'Notice for the chat', onchange: (e) => keep('notice', e.target.value.trim() || NOTICE) }),
+        !page.selfName() && el('input', { type: 'text', value: saved.name, placeholder: 'Your name in this call', 'aria-label': 'Your name in this call', onchange: (e) => keep('name', e.target.value.trim()) }),
         problem && el('div', { className: 'say', role: 'alert', textContent: problem }),
-        el('button', { className: 'main', disabled: busy, textContent: busy ? 'Posting…' : 'Post notice and start', onclick: () => begin('chat') }),
-        el('div', { className: 'row' }, el('button', { textContent: 'Copy notice', onclick: (e) => navigator.clipboard.writeText(saved.notice).then(() => (e.target.textContent = 'Copied')) }), el('button', { textContent: 'I’ve told everyone', onclick: () => begin('said') })),
-        el('label', {}, el('input', { type: 'checkbox', checked: saved.seat, onchange: (e) => { keep('seat', e.target.checked); draw(); } }), el('span', { textContent: 'This tab is a silent seat: keep its mic and camera off' })))];
+        el('button', { className: 'main', disabled: busy, textContent: busy ? 'Posting…' : 'Tell everyone and start', onclick: () => begin('chat') }),
+        problem && el('button', { textContent: 'Copy the notice', onclick: (e) => navigator.clipboard.writeText(saved.notice).then(() => (e.target.textContent = 'Copied')) }),
+        el('div', { className: 'links' }, !words && el('button', { className: 'link', textContent: 'See the notice', onclick: () => { words = true; draw(); } }), el('button', { className: 'link', textContent: 'I’ve told everyone', onclick: () => begin('said') })))];
     }
 
-    const away = () => [head('You left the call'), el('div', { className: 'body' }, el('p', { textContent: 'Join again and the notes carry on. If you don’t, they’re finished in three minutes.' }), el('button', { className: 'main', textContent: 'Finish now', onclick: () => recorder.finish().finally(() => host.remove()) }))];
+    const away = () => [head('You left the call'), el('div', { className: 'body' }, el('p', { textContent: 'Join again within three minutes and it carries on.' }), el('button', { className: 'main', textContent: 'Stop now', onclick: () => recorder.finish().finally(() => host.remove()) }))];
 
-    function light(name, good, text) { return [el('dt', { textContent: name }), el('dd', { className: good ? '' : 'warn', textContent: text })]; }
-
-    function running() {
+    // Only the one thing that needs a hand right now, if anything does.
+    function attention(t) {
       const { seen, counts } = recorder;
+      if (!seen.captions && t > 8000) return ['Captions are off, so nothing is written down.', el('button', { textContent: 'Turn captions on', onclick: () => page.turnCaptionsOn() }), el('button', { className: 'link', textContent: 'They’re showing? Point to them', onclick: () => page.point('captions') })];
+      if (seen.captions && !counts.speech && t > 45000) return ['No words have arrived yet.', el('button', { className: 'link', textContent: 'Captions are showing? Point to them', onclick: () => page.point('captions') })];
+      if (counts.speech && t - seen.lastSpeech > 300000) return [`No words for ${Math.floor((t - seen.lastSpeech) / 60000)} minutes. Are the captions still on?`];
+      if (!seen.chat && t > 8000) return ['Open the chat once, so that its messages are kept.'];
+      return [];
+    }
+    function running() {
+      const { seen } = recorder;
       const t = recorder.t();
-      const quietFor = t - seen.lastSpeech;
-      const caps = !seen.captions ? 'Not found' : counts.speech === 0 ? 'Waiting' : quietFor > 180000 ? 'Quiet for ' + Math.floor(quietFor / 60000) + ' min' : counts.speech + (counts.speech === 1 ? ' turn' : ' turns');
+      const paused = recorder.state === 'paused';
+      const [note, ...fix] = paused ? [] : attention(t);
       const names = [...recorder.names].filter((n) => n && n !== recorder.selfName && n !== 'Unknown speaker').sort();
-      return [head(recorder.state === 'paused' ? 'Paused' : 'Taking notes', el('span', { textContent: clock(t) })), el('div', { className: 'body' },
-        recorder.message && el('div', { className: 'say', role: 'status', textContent: recorder.message }),
-        el('dl', {}, ...light('Captions', seen.captions && (counts.speech > 0 || t < 30000), caps), ...light('Chat', seen.chat, seen.chat ? String(counts.chat) : 'Open the chat'), ...light('Screen', true, seen.screen ? counts.screens + ' saved' : counts.screens ? 'Not shared, ' + counts.screens + ' saved' : 'Not shared')),
-        !seen.captions && el('button', { textContent: 'Turn captions on', onclick: () => page.turnCaptionsOn() }),
-        ((!seen.captions && t > 8000) || (seen.captions && !counts.speech && t > 30000)) && el('button', { className: 'link', textContent: 'Captions are showing? Point to them', onclick: () => page.point('captions') }),
-        !seen.screen && el('button', { className: 'link', textContent: 'Someone is sharing? Point to the screen', onclick: () => page.point('screen') }),
-        el('div', { className: 'row' }, recorder.state === 'paused' ? el('button', { textContent: 'Resume', onclick: () => recorder.resume(AGAIN) }) : el('button', { textContent: 'Pause', onclick: () => recorder.pause() }), el('button', { className: 'main', textContent: 'Finish', onclick: () => recorder.finish() })),
-        names.length > 0 && el('select', { 'aria-label': 'Leave someone out', onchange: (e) => { if (e.target.value) recorder.leaveOut(e.target.value); } }, el('option', { value: '', textContent: 'Leave someone out…' }), ...names.map((n) => el('option', { value: n, textContent: n }))))];
+      return [head(paused ? 'Paused' : 'Listening', el('span', { textContent: clock(t) })), el('div', { className: 'body' },
+        (recorder.message || note) && el('div', { className: 'say', role: 'status', textContent: recorder.message || note }), ...(recorder.message ? [] : fix),
+        el('div', { className: 'row' }, paused ? el('button', { textContent: 'Resume', onclick: () => recorder.resume(AGAIN) }) : el('button', { textContent: 'Pause', onclick: () => recorder.pause() }), el('button', { className: 'main', textContent: 'Stop', onclick: () => recorder.finish() })),
+        !more ? el('button', { className: 'link', textContent: 'More', onclick: () => { more = true; draw(); } }) : el('div', { className: 'body in' }, el('p', { textContent: `Saved so far: ${of(recorder.counts.speech, 'turn')}, ${of(recorder.counts.chat, 'chat message')}, ${of(recorder.counts.screens, 'screen')}.` }),
+          !seen.screen && el('button', { className: 'link', textContent: 'A screen is shared? Point to it', onclick: () => page.point('screen') }),
+          names.length > 0 ? el('select', { 'aria-label': 'Leave someone out', onchange: (e) => { if (e.target.value) recorder.leaveOut(e.target.value); } }, el('option', { value: '', textContent: 'Leave someone out…' }), ...names.map((n) => el('option', { value: n, textContent: n }))) : el('p', { textContent: 'Here you can leave someone out, once they’ve spoken.' })))];
     }
 
     // The teammate's own seat needs nobody at this window. It only says how it is.
     let chair = null; let trouble = '';
     const seated = () => [head('Your AI teammate’s seat'), el('div', { className: 'body' }, el('p', { textContent: trouble || (recorder.state === 'on' ? 'Listening. It speaks only when somebody asks it to.' : recorder.state === 'paused' ? 'Paused from the chat.' : 'Getting ready.') }), recorder.message && el('div', { className: 'say', role: 'status', textContent: recorder.message }), recorder.state === 'paused' && el('button', { textContent: 'Resume', onclick: () => recorder.resume(AGAIN) }))];
 
+    const of = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
     let last = '';
     function draw() {
       const state = recorder.state;
