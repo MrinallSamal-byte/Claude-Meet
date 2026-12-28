@@ -7,7 +7,7 @@ import test from 'node:test';
 
 process.env.MEET_TEAMMATE_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-joins-'));
 test.after(() => fs.rmSync(process.env.MEET_TEAMMATE_HOME, { recursive: true, force: true }));
-const { understand, when, say } = await import('../app/lib/commands.mjs');
+const { corrected, understand, when, say } = await import('../app/lib/commands.mjs');
 const J = await import('../app/lib/joins.mjs');
 const { meetLink } = await import('../app/lib/chrome.mjs');
 const now = new Date(2026, 11, 28, 14, 0).getTime(); // a Monday, 2 PM here
@@ -83,4 +83,22 @@ test('punctuation and slips of the thumb don’t turn tomorrow into today', () =
   assert.deepEqual([U('standup moved to 6 pm').do, U('standup moved to 6 pm').when.t], ['join', on(28, 18)]);
   assert.equal(U('can you join standup at 5 pm?').when.t, on(28, 17));
   assert.equal(U(`don’t join ${LINK}`).link.code, 'xyz-abcd-efg');
+});
+test('merging and undoing need the shape of an order; anything else is asked back', () => {
+  const list = (s) => s.split('|');
+  for (const s of list('will it merge|i can merge it|thanks for the merge|merge main into this branch|great merge|merge looks good|i have to merge it|merge this into the test branch|merge commit')) assert.equal(U(s).do, 'mergeask', s);
+  for (const s of list('can it undo the merge|thanks for the undo merge')) assert.equal(U(s).do, 'unmergeask', s);
+  for (const s of list('merge it|ok merge|great, merge it|looks good, merge it|everything is fine merge it|merge it into main please|merge kar do na|isko merge karo|merge kr do bhai|i’ve checked it, merge it|merge my changes|mrege it pls')) assert.deepEqual([U(s).do, U(s).name], ['merge', ''], s);
+  for (const s of list('undo the last merge|roll back the merge|undo it|please undo the merge')) assert.deepEqual([U(s).do, U(s).name], ['unmerge', ''], s);
+  assert.equal(U('bakery merge kar do').name, 'bakery'); assert.equal(U('undo the bakery merge please').name, 'bakery');
+  for (const s of list('yes pls|yes do it|haan kar do|👍👍|ok go ahead please')) assert.equal(U(s).do, 'yes', s);
+  for (const s of list('please|right|thanks bro')) assert.notEqual(U(s).do, 'yes', s);
+  assert.equal(U('leave design review').name, 'Design review'); assert.equal(U('leave now, thanks').do, 'leave');
+  assert.equal(U('skip standup today, join tomorrow').do, 'onething'); assert.ok(U('skip today and tomorrow').ask); assert.ok(U('skip it').it); assert.ok(U('join standup today and tomorrow at 5 pm').when.ask);
+});
+test('a correction changes only what it names', () => {
+  const once = { t: on(29, 17) }; const weekly = { time: '17:00', days: [5] };
+  for (const [s, t] of [['no, 6 PM', on(29, 18)], ['make it 6', on(29, 18)], ['no, 6:30', on(29, 18, 30)], ['no, friday', on(32, 17)], ['friday instead', on(32, 17)], ['no, friday at 4 pm', on(32, 16)], ['in 10 minutes', now + 6e5]]) assert.equal(corrected(s, now, once).t, t, s);
+  assert.deepEqual(corrected('no, 6 pm', now, weekly), { time: '18:00', days: [5] });
+  for (const s of ['no', 'no thanks', 'what time?', '6 pm is too late', 'skip it', 'ok']) assert.equal(corrected(s, now, once), null, s);
 });

@@ -15,7 +15,7 @@ import * as W from './work.mjs';
 import { clock, story } from './timeline.mjs';
 import { gather, recall } from './recall.mjs';
 import { Hub } from './hub.mjs';
-import { joins, putJoin, removeJoin } from './joins.mjs';
+import { change, joins, putJoin, removeJoin } from './joins.mjs';
 import { head, latest, lastMerge, mark, merge, publishes, request, undoMerge } from './merge.mjs';
 import { make, markdown, svg, unmake } from './made.mjs';
 
@@ -95,6 +95,7 @@ export async function serve({ port = 0, demo = null, hub: set = {} } = {}) {
   const post = {
     join: (j) => { need(); return putJoin(j); },
     unjoin: ({ id }) => { need(); removeJoin(String(id)); return {}; },
+    teammate: ({ id, name }) => { need(); const j = change(String(id), (x) => { x.people = [...new Set([...(x.people || []), String(name)])]; x.strangers = (x.strangers || []).filter((n) => n !== name); }); return { strangers: (j && j.strangers) || [] }; },
     joinnow: async ({ id }) => { const j = joins().find((x) => x.id === id); if (!j) throw new Error('This meeting isn’t saved any more.'); const before = need().last.length; await need().join(j); return { said: need().last.slice(before).map((x) => x.text).join(' ') }; },
     leavecall: async () => { await need().told({ text: 'leave' }); return {}; },
     newkey: () => { need().newKey(); return {}; },

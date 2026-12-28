@@ -87,6 +87,8 @@ const t = (v, n = 600) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
 const arr = (v) => (Array.isArray(v) ? v : []);
 
 export function gate(tl, answer, opts = {}) {
+  const bags = new Map(); // the telling words of each line, worked out once
+  let record = null; // everything said and typed, also with its numbers spelled one way
   const terms = (opts.terms || []).map(plain).filter(Boolean);
   const speakers = new Set(tl.lines.filter((l) => l.text && l.speaker).map((l) => l.speaker));
   const items = arr(answer && answer.topics).filter((x) => x && typeof x === 'object').slice(0, 200).map((raw, i) => {
@@ -146,7 +148,7 @@ export function gate(tl, answer, opts = {}) {
       const finalWords = short(final.text);
       const native = finalWords.filter((w) => /\p{Script=Devanagari}/u.test(w) && w.length > 2 && !HINDI.has(w));
       const key = [...new Set([...(plainOnes.length ? plainOnes : all_), ...native])];
-      const about = (text) => { const mine = new Set(short(text)); return key.filter((k) => mine.has(k)).length; };
+      const about = (text) => { let mine = bags.get(text); if (!mine) bags.set(text, (mine = new Set(short(text)))); return key.filter((k) => mine.has(k)).length; };
       const enough = Math.min(2, Math.max(1, key.filter((k) => finalWords.includes(k)).length));
       // The topic's own name and its texts may hold such words: a "Save for later" button.
       const own_ = [item.title, ...item.values.map((v) => v.value)].flatMap((v) => plain(v).match(/\b(?:save for later|pay later|later|cancel|skip|undo|hold|leave|stop|wait|one day|some ?day|instead)\b/g) || []);
@@ -221,8 +223,8 @@ export function gate(tl, answer, opts = {}) {
       // what these rules can't: "I'm taking that out of this release".
       item.later = spoken.filter((l) => l.t > final.t && !dealt.has(l.id) && !robot(l.speaker) && about(l.text) >= enough).slice(-12).map((l) => l.id);
       // An exact value must come from the meeting, not from the sorter.
-      const all = plain(tl.lines.map((l) => (l.text || '') + ' ' + (l.links || []).join(' ')).join(' '));
-      const heard = figures(all);
+      if (!record) { const x = plain(tl.lines.map((l) => (l.text || '') + ' ' + (l.links || []).join(' ')).join(' ')); record = { all: x, heard: figures(x) }; }
+      const { all, heard } = record;
       const tightAll = all.replace(/[ ,]/g, '');
       // "₹20" isn't in "₹200", and 150 isn't in 1500.
       const inside = (v) => { const x = plain(v).replace(/[ ,]/g, ''); if (!/\d/.test(x)) return tightAll.includes(x); for (let i = tightAll.indexOf(x); i >= 0; i = tightAll.indexOf(x, i + 1)) if (!(/^\d/.test(x) && /[\d.]/.test(tightAll[i - 1] || '')) && !(/\d$/.test(x) && /^\.?\d/.test(tightAll.slice(i + x.length)))) return true; return false; };

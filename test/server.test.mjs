@@ -36,3 +36,20 @@ test('a finished sample opens in an app of its own', async () => {
   const { url } = await api('example', {}); assert.notEqual(new URL(url).origin, base); const r = await fetch(new URL(url).origin + '/api/state', { headers: { 'x-teammate': new URL(url).hash.slice(1) } }); assert.equal((await r.json()).demo, true); assert.equal((await api('example', {})).url, url);
   (await import('../app/lib/proc.mjs')).stopAll();
 });
+test('an answer is read against the question on the page', async () => {
+  const ask = (i, o) => ({ sure: false, question: 'Which button, the one at the top or the one in the footer?', options: ['The one at the top', 'The one in the footer'], suggest: 'The one in the footer', about: 'place', ...o });
+  const row = (v, id) => [...v.review.open, ...v.review.left].find((i) => i.id === id);
+  const d = proj(page); const m = meet([swap('Old', 'New', { locate: ask }), swap('Two', 'Second', { edit: (put, cwd, job) => (/answer_from_owner/.test(job.prompt) ? put('index.html', (s) => s.replace('Two', 'Second')) : { status: 'unclear', question: 'Should the browser tab title change too?', options: ['Yes', 'No'], suggest: '' }) })]);
+  await go(m, d);
+  const say = (item, reply) => api('answer', { id: m.id, item, answer: { do: 'build', reply } });
+  for (const no of ['no', 'none of these', 'not needed', 'leave it out', '👎', 'abhi nahi']) { assert.equal(row(await say('D1', no), 'D1').label, 'You left it out', no); await api('answer', { id: m.id, item: 'D1', answer: null }); }
+  await assert.rejects(say('D1', '?'), /few words|more than one/);
+  await say('D1', 'the second one'); assert.equal(m.answers.D1.where, 'The one at the top', 'counted in the order on the page, the suggested one first');
+  await say('D1', 'the footer'); assert.equal(m.answers.D1.where, 'The one in the footer'); assert.deepEqual(m.answers.D1.asked.options, ['The one in the footer', 'The one at the top']);
+  assert.ok(!W.remembered().places.length, 'neither a no nor a picked answer becomes a name for a place');
+  // "No" to a side question keeps the change.
+  const v = await say('D2', 'No'); assert.equal(row(v, 'D2').will, true); await go(m, d); assert.equal(m.run.items.D2.state, 'done');
+  // The same words, when they mean the whole thing.
+  const n = meet([swap('Old', 'New', { edit: () => ({ status: 'unclear', question: 'Should it be bold?', options: ['Yes', 'No'], suggest: '' }) })]); await go(n, d);
+  assert.equal(row(await api('answer', { id: n.id, item: 'D1', answer: { do: 'build', reply: 'don’t build this' } }), 'D1').label, 'You left it out');
+});

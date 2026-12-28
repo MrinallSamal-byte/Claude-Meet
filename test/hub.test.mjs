@@ -60,6 +60,17 @@ test('joining: by link, by name, at a time, unclear times, skipping', async () =
   assert.match(await chat('join design now'), /don’t know a meeting called “design”/); assert.match(await chat('join bakery at 1 PM'), /passed already/); assert.match(await chat('join https://zoom.us/j/123 now'), /only join Google Meet links/); assert.equal(opened.length, 0);
   assert.match(await chat('list'), /• bakery, tomorrow at 10:30 AM/);
 });
+test('a correction keeps the day, “it” is the last one talked about, and questions stay open', async () => {
+  const day = (n, hh) => new Date(2026, 11, n, hh).getTime();
+  const j = J.putJoin({ name: 'Design review', link: 'meet.google.com/ddd-eeee-fff', profile: 'Profile 2' });
+  await chat('join design review tomorrow at 5 pm'); assert.match(await chat('no, 6 PM'), /tomorrow at 6:00 PM/); assert.equal(J.joins().find((x) => x.id === j.id).once, day(29, 18));
+  J.change(j.id, (x) => { x.once = null; }); await chat('join design review every friday at 5 pm'); assert.match(await chat('make it 4 pm'), /on Friday.*4:00 PM next/); const k = J.joins().find((x) => x.id === j.id); assert.deepEqual([k.time, k.days], ['16:00', [5]]);
+  assert.match(await chat('skip it'), /skip Design review on Friday/); assert.match(await chat('no'), /after all/);
+  await chat('join design review tomorrow at 5 pm'); await hub.tell('Standup is ready.'); assert.match(await chat('no'), /nothing to cancel/); assert.equal(J.joins().find((x) => x.id === j.id).once, day(29, 17), 'an old booking isn’t cancelled by a no to something else');
+  let went = 0; hub.question('Should I? Send yes or no.', () => { went++; return hub.tell('Done.'); });
+  assert.match(await chat('hmm what'), /didn’t understand/); await chat('yes'); await chat('yes pls'); assert.equal(went, 1);
+  J.removeJoin(j.id);
+});
 test('old messages that arrive late start nothing', async () => {
   assert.match(await chat('join bakery now', { date: Math.floor(now / 1000) - 3600 }), /only reached me now/); assert.equal(opened.length, 0);
   assert.match(await chat('merge it', { date: Math.floor(now / 1000) - 3600 }), /only reached me now/);

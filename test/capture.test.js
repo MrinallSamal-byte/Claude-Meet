@@ -146,3 +146,19 @@ test('four hours of talk: nothing lost, nothing twice, and it stays quick', asyn
   assert.ok(longest < 60, `one look took ${longest} ms`);
   console.log(`# ${got.length} turns in four hours, the slowest look took ${longest.toFixed(1)} ms`);
 });
+test('a turn that runs on through the notice is kept from there, though Meet shows only its end', () => {
+  const words = Array.from({ length: 400 }, (_, i) => `word${i}`); const shown = (n) => words.slice(Math.max(0, n - 60), n).join(' ');
+  const t = new CaptionTracker(); const kept = new Map();
+  t.skip([{ key: 1, speaker: 'Asha', text: shown(150) }], 0);
+  for (let n = 151; n <= 400; n++) for (const b of t.update([{ key: 1, speaker: 'Asha', text: shown(n) }], (n - 150) * 350)) kept.set(b.id, b.text);
+  assert.equal([...kept.values()].join(' '), words.slice(150).join(' '));
+});
+test('a skipped row that now belongs to somebody else is kept', () => {
+  const t = new CaptionTracker(); t.skip([{ key: 1, speaker: 'Asha', text: 'Something long that was said before anybody was told about the notes.' }], 0);
+  assert.deepEqual(t.update([{ key: 1, speaker: 'Ravi', text: 'Change the price.' }], 1000).map((b) => [b.speaker, b.text]), [['Ravi', 'Change the price.']]);
+});
+test('a short yes isn’t taken for one from before the notice', () => {
+  const t = new CaptionTracker(); t.skip([{ key: 1, speaker: 'Ravi', text: 'Yes.' }], 0);
+  t.update([{ key: 3, speaker: 'Asha', text: 'Shall we make the button green?' }], 60000);
+  assert.ok(t.update([{ key: 4, speaker: 'Asha', text: 'Shall we make the button green?' }, { key: 5, speaker: 'Ravi', text: 'Yes.' }], 62000).some((b) => b.text === 'Yes.'));
+});

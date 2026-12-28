@@ -1,0 +1,201 @@
+Iris|Iris, we can hear you now.|n|n
+Iris|Iris, the mic is yours.|g|a
+Iris|Iris, you've been quiet, do you have an opinion?|g|a
+Iris|I think Iris wanted to say something. Iris?|g|a
+Iris|Alright Iris, tell us what you found.|g|g
+Iris|Iris, please tell us your point.|g|g
+Iris|Iris, let's hear it.|g|a
+Iris|Let's hear it, Iris.|g|a
+Iris|Okay let's hear it from Iris then.|g|a
+Iris|Hang on everybody, Iris has raised her hand. Go ahead Iris.|g|g
+Iris|One moment Sameer, Iris has her hand up. Yes Iris?|g|a
+Iris|Sorry to interrupt you Fatima, Iris, what did you want to say?|g|a
+Iris|Iris, you can unmute and speak.|g|a
+Iris|Iris, please unmute.|a|n
+Iris|Iris, shoot.|g|a
+Iris|Fire away, Iris.|g|a
+Iris|Iris, what's the matter?|a|a
+Iris|Iris, is something wrong?|a|a
+Iris|Iris, how would you do it?|q|q
+Iris|Iris, which of the two is easier to build?|q|q
+Iris|Iris, are there other places where we show the phone number?|q|q
+Iris|How many pages would that touch, Iris?|q|q
+Iris|Iris, remind us what we decided about the refund text.|q|q
+Iris|So Iris, where exactly does this banner come from?|q|q
+Iris|Can you check that for us, Iris?|q|q
+Iris|Iris, quick question, is the menu the same on mobile?|q|q
+Iris|Fatima asked about the font. Iris, do you know which one it is?|q|q
+Iris|Iris do we already have a contact form somewhere|q|q
+Iris|Question for you, Iris. Is the footer used on every page?|q|q
+Iris|Iris, tell me, does the shop page load the same file?|q|q
+Iris|Iris, sorry, one more thing, who last changed the banner?|q|q
+Iris|Iris, explain why that is a problem.|q|q
+Iris|Iris, not you, I meant Lukas.|n|n
+Iris|Iris, no, sorry, Sameer, go ahead.|n|n
+Iris|Iris, go ahead. Sorry, I meant Sameer, go ahead.|a|a
+Iris|The iris in the photo looks purple.|n|n
+Iris|Put the iris picture on the flower page.|n|n
+Iris|We sell roses, tulips, iris, and lilies.|n|n
+Iris|Iris, tulips and roses go on the first row.|n|n
+Iris|Is the iris bouquet still forty euros?|n|n
+Iris|Can we ask our client Iris Müller about it?|n|n
+Iris|Iris from accounting will join next week.|n|n
+Iris|Iris is a good name for an AI.|n|n
+Iris|Did Iris leave the call?|n|n
+Iris|Iris isn't responding, is she?|n|n
+Iris|What is Iris doing right now?|n|n
+Iris|Why does Iris have her hand up?|a|n
+Iris|Does Iris have a hand up?|a|n
+Iris|Can Iris hear us?|n|n
+Iris|Will Iris send the summary to everyone?|n|n
+Iris|Sameer, could you lower Iris's hand?|n|n
+Iris|Ignore Iris for now.|n|n
+Iris|We'll get to Iris in a second.|n|n
+Iris|I'll ask Iris at the end.|n|n
+Iris|Iris can speak at the end.|n|n
+Iris|Iris can go last.|n|n
+Iris|Iris, you're after Lukas.|n|n
+Iris|Iris, park that for now.|n|n
+Iris|Iris, keep that for the end.|n|n
+Iris|Iris, let us finish this first.|n|n
+Iris|Iris, please lower your hand.|n|n
+Iris|Iris, put your hand down please.|n|n
+Iris|Iris, we don't need that.|n|n
+Iris|Iris, we already discussed that.|n|n
+Iris|Iris, nobody asked you.|n|n
+Iris|Lukas, what do you think about what Iris said?|n|n
+Iris|What do you think about Iris?|n|n
+Iris|What do you think of Iris's idea?|n|n
+Iris|Do you have something for Iris?|n|n
+Iris|Do you agree with Iris?|n|n
+Iris|Iris says yes. Anyone else?|n|n
+Iris|Iris, Lukas, Fatima, that's everybody.|n|n
+Iris|Iris and Lukas will share the work.|n|n
+Iris|Please send Iris and Fatima the logo.|n|n
+Iris|Any thoughts before Iris leaves?|n|n
+Iris|Go ahead and tell Iris what we need.|n|n
+Iris|Go ahead with what Iris suggested.|n|n
+Iris|Go on, ask Iris.|n|n
+Iris|You go first and Iris can add something later.|n|n
+Iris|Your turn, not Iris.|n|n
+Iris|No, not Iris, Lukas go ahead.|n|n
+Iris|Iris is waiting. Lukas, are you done?|n|n
+Iris|Iris raised her hand by mistake I think.|n|n
+Iris|I like what Iris did there. Continue, Sameer.|n|n
+Iris|Iris, thanks for that. Continue, Sameer.|n|n
+Iris|Iris, thank you, that's what I wanted to know. Any other thoughts?|n|n
+Iris|Iris, okay, got it. Shall we move on?|n|n
+Iris|Right, Iris. Next, the price table.|n|n
+Iris|Iris, could you please write the summary after the call.|a|a
+Theo|Theo, are you with us?|a|a
+Theo|Theo, go ahead please, we're all ears.|g|g
+Theo|Theo, over to you.|g|g
+Theo|Let's give the floor to Theo.|g|a
+Theo|And what about you, Theo?|a|a
+Theo|I'd like to hear Theo's opinion on that.|g|a
+Theo|What's Theo's take?|g|a
+Theo|Does Theo have any thoughts?|g|a
+Theo|Anything from Theo?|g|a
+Theo|Theo, do you want to jump in?|g|a
+Theo|Jump in, Theo.|g|a
+Theo|Theo, feel free to jump in.|g|a
+Theo|Maybe Theo knows. Theo?|g|a
+Theo|Theo, please answer Fatima's question.|a|a
+Theo|Theo, you may answer.|g|a
+Theo|Theodor sent the pictures yesterday, go ahead and use them.|n|n
+Theo|Theo's right, go ahead and change it.|n|n
+Theo|In theory, go ahead.|n|n
+Theo|The theory is simple, what do you think?|n|n
+Theo|Thea, what do you think?|n|n
+Theo|Leo, what do you think?|n|n
+Theo|Leo, go ahead.|n|n
+Theo|Go ahead, Leo.|n|n
+Theo|Over to you, Theresa.|n|n
+Theo|Theo, wait, somebody is at the door.|n|n
+Theo|Theo, go ahead after Lukas.|n|n
+Theo|Theo, you can go once Fatima is done.|n|n
+Theo|Theo, go ahead, actually no, let me finish.|n|n
+Theo|Theo, what do you, no wait, let me first show the page.|n|n
+Theo|Theo, can you, uh, actually forget it.|n|n
+Theo|Theo, could you hold on for a second?|n|n
+Theo|Has anybody configured Theo to build automatically?|n|n
+Theo|I told Theo go ahead and build it.|n|n
+Theo|When I say Theo go ahead it starts to talk.|n|n
+Theo|If you say go ahead Theo, it will talk.|n|n
+Theo|You have to say its name and go ahead, then Theo speaks.|n|n
+Theo|To let Theo speak you say go ahead.|n|n
+Theo|The AI is called Theo, you can ask it anything.|n|n
+Theo|Everybody, this is Theo, our AI teammate.|n|n
+Theo|Hello Theo, welcome.|n|n
+Theo|Good morning Theo.|n|n
+Theo|Bye Theo.|n|n
+Theo|Welcome everyone, Theo is here too, so let's start.|n|n
+Kavi|Kavi, aap kya sochte ho?|g|a
+Kavi|Kavi, tumhe kya lagta hai?|g|a
+Kavi|Haan Kavi, boliye na.|g|g
+Kavi|Kavi, sunao.|a|a
+Kavi|Kavi, kuch add karna hai?|g|a
+Kavi|Kavi, haath kyun uthaya?|g|a
+Kavi|Kavi, footer kitne page pe hai?|q|q
+Kavi|Kavi, purana price kya tha?|q|q
+Kavi|Kavi yeh banner kis file mein hai?|q|q
+Kavi|Kavi, iska asar aur kahan padega?|q|q
+Kavi|Achha Kavi, tum batao, isme kitna kaam hai?|q|q
+Kavi|Kavi, zara dekho ki form kahan hai.|a|a
+Kavi|Kavi thoda ruk jao.|n|n
+Kavi|Kavi, abhi nahi, baad mein.|n|n
+Kavi|Kavi ko baad mein bulate hain.|n|n
+Kavi|Kavi ki baat sahi hai, aage badhte hain.|n|n
+Kavi|Kavi ne haath uthaya hai kya?|a|n
+Kavi|Kavi se pooch lo.|n|n
+Kavi|Sameer bhai, aap boliye, Kavi rukega.|n|n
+Kavi|Kabhi bolo to sahi.|n|n
+Kavi|Kabhi kabhi page slow ho jata hai, kya lagta hai?|n|n
+Kavi|Kavita, bolo.|n|n
+Kavi|Kavita, aap kya sochti ho?|n|n
+Kavi|Ravi, bolo.|n|n
+Kavi|Ravi, go ahead.|n|n
+Kavi|Go ahead, Ravi.|n|n
+Kavi|कवि, आप बोलिए।|g|g
+Kavi|कवि, बताओ क्या लगता है?|g|a
+Kavi|हाँ कवि, कहिए।|g|g
+Kavi|कवि, यह बटन किस पेज पर है?|q|q
+Kavi|कवि, कीमत कहाँ लिखी है?|q|q
+Kavi|कवि, आपका क्या विचार है?|g|a
+Kavi|कवि, अभी रुको।|n|n
+Kavi|कवि को बाद में पूछेंगे।|n|n
+Kavi|कवि ने सही कहा।|n|n
+Kavi|कभी बोलो।|n|n
+Kavi|रवि, आप बोलिए।|n|n
+Kavi|कविता, बोलिए।|n|n
+Juno|Juno, before you speak, let me finish.|n|n
+Juno|Juno, one sec.|n|n
+Juno|June, go ahead.|n|n
+Juno|In June, go ahead with the sale.|n|n
+Juno|We launch in June, what do you think?|n|n
+Juno|You know, go ahead and change it.|n|n
+Juno|You know, what do you think?|n|n
+Juno|Juno go ahead I am listening|g|g
+Juno|Great point. Juno, anything you'd add?|g|a
+Juno|Juno, yes or no, does this break the cart?|q|q
+Juno|Juno, does the checkout still work if we drop this field?|q|q
+Juno|What would break if we removed this, Juno?|q|q
+Juno|So if we remove the field, Juno, what happens to old orders?|q|q
+Juno|Juno, the button on the home page, where is it defined?|q|q
+Juno|Juno, in your opinion is the slider worth keeping?|q|q
+Juno|Juno, you said earlier it's on two pages, which ones?|q|q
+Juno|Juno wants to say something, let her talk.|g|g
+Juno|Let her speak, Juno has her hand up the whole time.|g|a
+Juno|Juno has something to say. Please, go ahead.|g|a
+Juno|Yes please, Juno.|a|n
+Juno|Next is Juno, please.|a|a
+Juno|Juno, you're next, after that Lukas.|a|a
+Juno|The assistant wants to speak. Go ahead, AI.|g|g
+Juno|Let's ask the AI what it thinks.|a|a
+Juno|Let's ask the AI later.|n|n
+Juno|With AI, go ahead and generate the pictures.|n|n
+Juno|Does the AI speak Hindi?|n|n
+Juno|Should the AI speak at all in client calls?|n|n
+Juno|Can the AI go to the next slide?|n|n
+Juno|Our AI chatbot, what do you think of it?|n|n
+Juno|AI, what a topic, go ahead Fatima.|n|n

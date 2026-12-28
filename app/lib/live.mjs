@@ -56,7 +56,7 @@ export class Seat {
     this.count = { thinks: 0, hands: 0, answers: 0 };
     this.lastWord = 0; this.lastThink = 0; this.lastHand = -1e12; this.thoughtTo = 0;
     this.pending = null; this.saying = null; this.due = null; this.thinking = false; this.n = 0;
-    this.note = ''; this.talkFrom = Infinity;
+    this.note = ''; this.talkFrom = Infinity; this.left = new Set(); this.strangers = new Set();
     this.over = false;
   }
 
@@ -72,7 +72,8 @@ export class Seat {
     if (!l && had > from) { text = text.slice(had - from); from = had; if (!text.trim()) return; }
     if (!me) this.arrive([speaker]);
     if (!l) { l = { from, id: 'S' + (this.lines.length + 1), kind: 'speech', t: now - this.t0, speaker: me ? this.name : speaker, text: '', me, done: 0 }; this.lines.push(l); this.byKey.set(key, l); }
-    text = l.text.slice(0, Math.max(0, from - l.from)) + text;
+    if (from < l.from) { text = text.slice(l.from - from); from = l.from; if (!text.trim()) return; }
+    text = l.text.slice(0, from - l.from) + text;
     if (l.text === text) return;
     l.text = text; l.end = now;
     if (l.me) return;
@@ -88,6 +89,7 @@ export class Seat {
 
   typed({ speaker, text }) {
     if (this.over || speaker === 'You' || speaker === this.name) return;
+    this.arrive([speaker]);
     const l = { id: 'C' + (this.lines.length + 1), kind: 'chat', t: this.now() - this.t0, speaker, text, me: false, done: 0, end: this.now() };
     this.lines.push(l); this.lastWord = this.now(); this.listen(l, this.now());
   }
@@ -109,16 +111,19 @@ export class Seat {
     const hit = is('question') || is('go');
     // "Nova …" was the start of a sentence about it, not an invitation. A new sentence after a
     // real one only shows that people are still talking.
-    if (!hit) { const d = this.due; if (d && d.line === l) { if (parts.length <= d.parts) this.due = null; else if (now - d.t > 60) this.due = { ...d, at: Math.max(d.at, now + 350) }; } return; }
+    if (!hit) { const d = this.due; if (d && d.line === l) { if (parts.length <= d.parts || d.bare) this.due = null; else if (now - d.t > 60) this.due = { ...d, at: Math.max(d.at, now + 350) }; } return; }
     if (this.saying) return;
     // A moment's patience: the sentence may go on ("go ahead … after Ravi").
     const ends = /[.!?।]\s*$/.test(l.text);
     // The name alone may be the first word of something else, so it gets a little longer.
     const bare = hit[0] === 'go' && plain(hit[1]).split(' ').length < 3;
-    this.due = { parts: parts.length, kind: hit[0], text: hit[1], line: l, by: l.speaker, t: this.due && this.due.line === l && this.due.kind === hit[0] && hit[0] === 'go' ? this.due.t : now, at: now + (hit[0] === 'go' ? (ends ? (bare ? 450 : 250) : bare ? 950 : 400) : ends ? 500 : 900), heard: now };
+    this.due = { bare, parts: parts.length, kind: hit[0], text: hit[1], line: l, by: l.speaker, t: this.due && this.due.line === l && this.due.kind === hit[0] && hit[0] === 'go' ? this.due.t : now, at: now + (hit[0] === 'go' ? (ends ? (bare ? 450 : 250) : bare ? 950 : 400) : ends ? 500 : 900), heard: now };
   }
 
   setPeople(names) {
+    // Whoever left and comes back missed what was said meanwhile.
+    for (const n of this.people) if (!names.includes(n)) this.left.add(n);
+    for (const n of names) if (this.left.delete(n) && this.now() - this.t0 >= 60000) this.came.delete(n);
     this.people = names;
     this.arrive(names);
     const t = sameSounding(this.name, names);
@@ -129,20 +134,25 @@ export class Seat {
   // Everybody seen in the list or heard in the captions.
   arrive(names) {
     const t = this.now() - this.t0;
+    if (this.known) for (const n of names) if (n && n !== 'Unknown speaker' && n !== this.name && !this.known.has(n) && !/\(\s*AI\s*\)/i.test(n)) this.strangers.add(n);
+    // A team's first call has no list yet. Whoever comes ten minutes in is asked about later.
+    if (this.open && !this.known && t >= 600000) for (const n of names) if (n && !this.came.has(n) && n !== 'Unknown speaker' && n !== this.name && !/\(\s*AI\s*\)/i.test(n)) { this.known = new Set(this.came.keys()); this.strangers.add(n); }
     const people = names.filter((n) => n && n !== 'Unknown speaker' && n !== this.name && !/\(\s*AI\s*\)/i.test(n));
     let late = false;
     for (const n of people) if (!this.came.has(n)) { this.came.set(n, t); if (t >= 60000) late = true; }
     // Somebody this team's calls never had before: no code and no older decisions from now on.
     const fresh = this.open && this.known && people.find((n) => !this.known.has(n));
     if (fresh) {
-      this.open = false; this.note = `${fresh} is new in this call, so I don’t mention code or earlier decisions.`;
-      if (this.pending && this.inside(this.pending)) this.give('somebody new joined');
+      this.open = false; this.strangers.add(fresh); this.note = `${fresh} is new in this call, so I don’t mention code or earlier decisions.`;
     }
+    // A point rests on what was said before they came, and its proof quotes it.
+    if ((fresh || late) && this.pending) this.give('somebody new joined');
     // What the AI program was told before they came must not reach them through it.
     if ((fresh || late) && this.talkFrom < t) this.anew();
   }
   inside(p) { return String(p.kind || '').startsWith('clash'); }
-  anew() { this.talkFrom = Infinity; if (this.talk && this.talk.fresh) this.talk.fresh(); }
+  // Not while it's answering: closing the program then would lose that answer.
+  anew() { if (this.saying && this.saying.why === 'question' && !this.saying.whole) { this.stale = true; return; } this.stale = false; this.talkFrom = Infinity; if (this.talk && this.talk.fresh) this.talk.fresh(); }
 
   // The hand as Meet shows it. Somebody may have lowered it.
   hand(up) {
@@ -216,7 +226,7 @@ export class Seat {
     const key = roots(topic + ' ' + say);
     if (this.topics.some((x) => share(roots(x), roots(topic)) >= 0.6 && roots(topic).length)) return no('brought up before');
     if (this.saidBy(key, 0)) return no('somebody said it already');
-    return { say, topic, key, about: roots(topic), kind: o.kind, proof, chat: this.spot || proof, sure: o.sure !== false, line: l.id, from: this.lines.length };
+    return { say, topic, key, about: roots(topic), kind: o.kind, proof, chat: this.spot || proof, sure: o.sure !== false, line: l.id, said: l.t, from: this.lines.length };
   }
   saidBy(key, from) { return this.lines.slice(from).some((l) => !l.me && !l.echo && share(key, roots(l.text)) >= 0.7); }
 
@@ -250,7 +260,7 @@ export class Seat {
     const p = this.pending;
     if (!p) return;
     this.pending = null;
-    this.unsaid.push({ say: p.say, topic: p.topic, proof: p.proof, why, t: this.now() - this.t0, inside: this.inside(p) });
+    this.unsaid.push({ say: p.say, topic: p.topic, proof: p.proof, why, t: this.now() - this.t0, inside: this.inside(p), from: p.said || 0 });
     this.send({ do: 'lower' });
     this.log(`hand down: ${why}`);
   }
@@ -275,13 +285,15 @@ export class Seat {
     if (this.off || !this.talk) return this.sorry(d);
     this.count.answers++;
     // Who came late isn't told what was said before, by it at least.
-    const from = this.came.get(d.by) || 0;
+    // With a stranger in the room, nothing from before they came is used, whoever asks.
+    const from = Math.max(this.came.get(d.by) || 0, ...[...this.strangers].map((n) => this.came.get(n) || 0));
+    const newest = Math.max(0, ...this.came.values());
     const lines = this.recent(30).filter((l) => from < 60000 || l.t >= from || l === d.line);
     const text = d.line.text.slice(-400);
     const about = text + ' ' + lines.slice(-6).map((l) => l.text).join(' ');
     if (from >= 60000 && this.talkFrom < from) this.anew();
     this.talkFrom = Math.min(this.talkFrom, ...lines.map((l) => l.t));
-    const last = this.pending ? { say: this.pending.say, t: now - this.t0 } : [...this.unsaid].reverse().find((u) => (this.open || !u.inside) && (from < 60000 || u.t >= from));
+    const last = this.pending && (newest < 60000 || this.pending.said >= newest) ? { say: this.pending.say, t: now - this.t0 } : [...this.unsaid].reverse().find((u) => (this.open || !u.inside) && (newest < 60000 || u.from >= newest));
     const id = this.begin(d, '', 'question');
     const hi = /[\u0900-\u097f]/.test(text);
     const slow = [setTimeout(async () => { if (n || !this.saying || this.saying.id !== id || this.saying.mute) return; const sound = await (this.checking = this.checking || {})[hi] || (this.checking[hi] = await this.speak(hi ? 'एक सेकंड।' : 'Let me check.').catch(() => null)); if (!sound || n || !this.saying || this.saying.id !== id) return; this.mine.push({ text: hi ? 'एक सेकंड।' : 'Let me check.', t: this.now(), id }); this.out({ do: 'say', id, clips: [sound], more: true }); }, this.rules.check), setTimeout(() => { if (!n && this.saying && this.saying.id === id && !this.saying.mute) { this.saying.mute = 'late'; this.out({ do: 'say', id, clips: [], more: false }); } }, this.rules.late)];
@@ -348,8 +360,9 @@ export class Seat {
     this.lines.push({ id: 'S' + (this.lines.length + 1), kind: 'speech', t: (s.started || now) - this.t0, end: now, speaker: this.name, text: s.text, me: true, done: 0 });
     if (!this.pending) this.send({ do: 'lower' });
     if (what === 'ended' && s.proof && (this.open || !s.inside)) this.send({ do: 'chat', text: s.chat || s.proof });
-    if (what !== 'ended' && s.why === 'hand' && this.unsaidIfCut) this.unsaid.push({ say: this.unsaidIfCut.say, topic: this.unsaidIfCut.topic, proof: s.proof, why: 'it was interrupted', t: now - this.t0, inside: this.inside(this.unsaidIfCut) });
+    if (what !== 'ended' && s.why === 'hand' && this.unsaidIfCut) this.unsaid.push({ say: this.unsaidIfCut.say, topic: this.unsaidIfCut.topic, proof: s.proof, why: 'it was interrupted', t: now - this.t0, inside: this.inside(this.unsaidIfCut), from: this.unsaidIfCut.said || 0 });
     this.unsaidIfCut = null;
+    if (this.stale) this.anew();
     this.log(`spoke: ${what}`);
   }
   hush(why) {
@@ -361,7 +374,7 @@ export class Seat {
   // The call ended, it was removed, or the person turned it off.
   end() {
     if (this.over) return;
-    if (this.pending) { const p = this.pending; this.pending = null; this.unsaid.push({ say: p.say, topic: p.topic, proof: p.proof, why: 'the call ended', t: this.now() - this.t0 }); }
+    if (this.pending) { const p = this.pending; this.pending = null; this.unsaid.push({ say: p.say, topic: p.topic, proof: p.proof, why: 'the call ended', t: this.now() - this.t0, inside: this.inside(p), from: p.said || 0 }); }
     if (this.talk) this.talk.close();
     this.saying = null; this.due = null; this.over = true;
   }

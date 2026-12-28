@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { meetLink, openMeet, profiles } from './chrome.mjs';
-import { say as sayTime, understand } from './commands.mjs';
+import { corrected, say as sayTime, understand } from './commands.mjs';
 import { ask as askEngine } from './engines.mjs';
 import { plain } from './gate.mjs';
 import { byName, change, dayOf, due, joins, LATE, nextStart, putJoin, starts } from './joins.mjs';
@@ -180,7 +180,7 @@ export class Hub {
     const j = (s && s.join) || joins().find((x) => x.code === (raw && raw.code));
     if (s) { s.brain.end(); raw = s.brain.clean(raw); }
     if (j && !raw.title) raw.title = j.name;
-    if (j && j.id && j.team && s && s.brain) change(j.id, (x) => { x.people = [...new Set([...(x.people || []), ...s.brain.came.keys()])].filter((n) => n !== s.brain.name).slice(-60); });
+    if (j && j.id && j.team && s && s.brain) change(j.id, (x) => { x.people = [...new Set([...(x.people || []), ...s.brain.came.keys()])].filter((n) => n !== s.brain.name && n !== 'Unknown speaker' && !s.brain.strangers.has(n)).slice(-60); x.strangers = [...new Set([...(x.strangers || []), ...s.brain.strangers])].filter((n) => !x.people.includes(n)).slice(-20); });
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'teammate-in-'));
     let m;
     try { const f = path.join(dir, 'x.meeting.json'); fs.writeFileSync(f, JSON.stringify(raw)); m = Meeting.open(f); } finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -215,23 +215,27 @@ export class Hub {
     let u = understand(text, sent || now, names);
     const p = this.pending && now - this.pending.at < 10 * 60000 ? this.pending : null;
     if (p && /^\s*leave it\W*$/i.test(text)) u = { do: 'no' };
-    // "No, 6 PM": not that, this.
-    const other = p && p.undo && p.again && /^\s*(?:no|nope|nahi|not that)\b[\s,.:;-]+(?=.*\d)/i.exec(text);
-    if (other) { const v = understand(`${p.again} ${text.slice(other[0].length)}`, sent || now, names); if (v.do === 'join' && v.when && !v.unsure) { this.pending = null; p.undo(true); text = `${p.again} ${text.slice(other[0].length)}`; u = v; } }
+    // "No, 6 PM", "make it Friday": the booking just made, with only that part changed.
+    const last = p && p.booked && (p.n === this.lines || /^\s*(?:no|nope|nahi|not that)\b/i.test(text)) ? corrected(text, sent || now, p.booked.when) : null;
+    if (last) { if (last.ask) return this.tell(last.ask); if (last.gone) return this.tell('That time has passed already.'); this.pending = null; p.undo(true); const j = joins().find((x) => x.id === p.booked.id); if (j) return this.book(j, last, now); }
+    // "Which one?" may be answered with a name.
+    if (p && p.list && !['pick', 'yes', 'no'].includes(u.do)) { const w = plain(text).split(/[^\p{L}\p{M}\p{N}]+/u).filter((x) => x && !/^(?:the|one|please|pls|join|merge|undo|it)$/.test(x)); const hit = w.length ? p.list.filter((x) => { const l = plain(p.label(x)).split(/[^\p{L}\p{M}\p{N}]+/u); return w.every((y) => l.includes(y)); }) : []; if (hit.length === 1) { this.pending = null; return p.pick(hit[0]); } }
     if (u.do === 'undo') u = p && p.undo ? { do: 'no' } : u;
     // An answer to its own question: "When should I join?", "at 5 PM".
     if (p && p.more && ['unknown', 'half', 'pick'].includes(u.do)) { text = `${p.more} ${u.do === 'pick' ? 'at ' + text : text}`; u = understand(text, sent || now, names); }
-    if (!['yes', 'no', 'pick'].includes(u.do)) this.pending = null;
+    if (!['yes', 'no', 'pick', 'unknown', 'thanks'].includes(u.do)) this.pending = null; // a question stays open when the reply made no sense
     this.asked = text;
     if (late && (['yes', 'pick', 'merge', 'unmerge', 'leave'].includes(u.do) || (u.do === 'join' && !(u.when && (u.when.t > now || u.when.time))))) return this.tell(`This message from ${new Date(sent).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })} only reached me now, so I didn’t act on it. Send it again if you still want it.`);
     switch (u.do) {
       case 'start': return this.tell('We’re paired already. Send “help” to see what I understand.');
       case 'help': return this.tell('You can say:\n• join standup at 5 PM\n• join https://meet.google.com/… now\n• join standup every weekday at 10:30 AM\n• skip today\n• leave\n• status\n• list\n• merge it (after you’ve checked the changes)\n• undo the merge');
-      case 'no': this.pending = null; if (p && p.undo) return p.undo(); return this.tell(p ? 'Okay, I leave it.' : 'There’s nothing to cancel. To miss a saved meeting once, send “skip today”.');
+      case 'no': this.pending = null; if (p && p.undo && p.n === this.lines) return p.undo(); return this.tell(p && !p.undo ? 'Okay, I leave it.' : 'There’s nothing to cancel. To miss a saved meeting once, send “skip today”.');
       case 'yes': if (!p || !p.yes) return this.tell('There’s nothing waiting for a yes.'); if (p.n !== this.lines) { this.question(p.text, p.yes); return; } this.pending = null; return p.yes();
       case 'pick': if (!p || !p.list || !p.list[u.n - 1]) return this.tell('I’m not sure what that number belongs to.'); this.pending = null; return p.pick(p.list[u.n - 1]);
       case 'half': return this.tell('I’m not sure what that belongs to.');
       case 'thanks': return null;
+      case 'mergeask': { const l = G.waiting(); if (!l.length) return this.tell('There’s nothing to merge.'); if (l.length > 1) return this.choose(l, (m) => this.label(m), (m) => this.mergeOne(m)); return this.question(`Should I merge ${this.label(l[0])}, into ${l[0].run.baseBranch}, now? Send yes or no.`, () => this.mergeOne(l[0])); }
+      case 'unmergeask': return this.unmerge('?');
       case 'nounmerge': return this.tell('Nothing is undone. Send “undo the merge” when you want that.');
       case 'leavelater': return this.tell('I leave right away or not at all. Send “leave” when you want me to go.');
       case 'undo': return this.tell('Send “undo the merge” to take the last merge back.');
@@ -241,7 +245,7 @@ export class Hub {
       case 'mergelater': return this.tell('I merge right away or not at all. Send “merge it” when you want it.');
       case 'list': { const l = joins(); return this.tell(l.length ? l.map((j) => { const n = nextStart(j, now); return `• ${j.name}${n ? `, ${sayTime(n, now)}` : ', no time set'}`; }).join('\n') : 'No meetings are saved yet. Send me a Meet link with a time, or save one in the app.'); }
       case 'status': { const b = this.busy(); const n = joins().map((j) => [nextStart(j, now), j]).filter(([t]) => t).sort((x, y) => x[0] - y[0])[0]; return this.tell(b ? (b.status === 'listening' ? `I’m in ${b.name}.` : b.status === 'asking' ? `I’m waiting to be let in to ${b.name}.` : `I’m on my way into ${b.name}.`) : `I’m not in a call.${n ? ` Next is ${n[1].name}, ${sayTime(n[0], now)}.` : ''}${this.jobs.busy() ? ' I’m working on a finished meeting right now.' : ''}`); }
-      case 'leave': { const b = this.busy(); if (!b) return this.tell('I’m not in a call.'); const s = [...this.seats.values()].reverse().find((x) => x.join === b); if (s) this.order(s, { do: 'leave' }); if (!s || !s.brain) { b.over = true; this.armed = null; } return this.tell(`Leaving ${b.name}.`); }
+      case 'leave': { const b = this.busy(); if (!b) return this.tell('I’m not in a call.'); if (u.name && plain(u.name) !== plain(b.name)) return this.tell(`I’m in ${b.name}, not in ${u.name}. Send “leave” to leave ${b.name}, or “skip ${u.name}” to miss that one.`); const s = [...this.seats.values()].reverse().find((x) => x.join === b); if (s) this.order(s, { do: 'leave' }); if (!s || !s.brain) { b.over = true; this.armed = null; } return this.tell(`Leaving ${b.name}.`); }
       case 'badlink': return this.tell('I can only join Google Meet links, like https://meet.google.com/abc-defg-hij.');
       case 'skip': return this.skip(u, now);
       case 'join': return this.joinBy(u, now);
@@ -254,7 +258,7 @@ export class Hub {
 
   choose(list, name, then) {
     if (list.length > 9) return this.tell(`${list.length} fit. Add the name.`);
-    this.pending = { at: this.now(), list, pick: then };
+    this.pending = { at: this.now(), list, pick: then, label: name };
     return this.tell(`Which one?\n${list.map((x, i) => `${i + 1}. ${name(x)}`).join('\n')}\nSend the number.`);
   }
 
@@ -272,15 +276,27 @@ export class Hub {
       if (found.length > 1) return this.choose(found, (x) => x.name, (x) => { this.asked = `join ${x.name}`; return this.joinBy({ ...u, name: x.name, link: { code: x.code, link: x.link } }, now); });
       j = found[0];
     }
-    const back = (what, fn) => { this.pending = { at: this.now(), again: `join ${j.name}`, undo: (quiet) => { fn(); return quiet ? null : this.tell(`Okay, I won’t join ${j.name} ${what}.`); } }; };
-    if (u.when && u.when.time) { const was = { time: j.time, days: j.days }; back('at those times', () => change(j.id, (x) => Object.assign(x, was))); j = change(j.id, (x) => { x.time = u.when.time; x.days = u.when.days; }); const n = nextStart(j, now); return this.tell(`Saved. I join ${j.name} ${sayTime(n, now)} next, and every time after that. This computer has to be on and awake then.`); }
-    if (u.when && u.when.t > now + 30000) { back(sayTime(u.when.t, now), () => change(j.id, (x) => { x.once = null; })); change(j.id, (x) => { x.once = u.when.t; x.skip = x.skip.filter((d) => d !== dayOf(u.when.t)); }); return this.tell(`I’ll join ${j.name} ${sayTime(u.when.t, now)}. This computer has to be on and awake then.`); }
+    if (u.when && (u.when.time || u.when.t > now + 30000)) return this.book(j, u.when, now);
     if (!u.when && !u.now) { const n = nextStart(j, now); if (n) return this.tell(`I’m set to join ${j.name} ${sayTime(n, now)}. Send “join ${j.name} now” if you want me there right away.`); return ask(`When should I join ${j.name}? For example “at 5 PM”, or “now”.`); }
     const said = this.join(j);
     return said || this.tell(`On my way into ${j.name}.`);
   }
 
+  // Saves when to join, and stays ready for "no" or "6 PM instead".
+  book(j, when, now) {
+    const was = { time: j.time, days: j.days, once: j.once, skip: j.skip };
+    this.about = { id: j.id, on: when.t || null, at: now };
+    const n = when.time ? 0 : when.t;
+    change(j.id, (x) => { if (when.time) { x.time = when.time; x.days = when.days; } else { x.once = when.t; x.skip = x.skip.filter((d) => d !== dayOf(when.t)); } });
+    const next = n || nextStart(joins().find((x) => x.id === j.id), now);
+    const what = when.time ? 'at those times' : sayTime(when.t, now);
+    this.pending = { at: this.now(), n: this.lines + 1, booked: { id: j.id, when }, undo: (quiet) => { change(j.id, (x) => Object.assign(x, was)); return quiet ? null : this.tell(`Okay, I won’t join ${j.name} ${what}.`); } };
+    return this.tell(when.time ? `Saved. I join ${j.name} ${sayTime(next, now)} next, and every time after that. This computer has to be on and awake then.` : `I’ll join ${j.name} ${sayTime(when.t, now)}. This computer has to be on and awake then.`);
+  }
+
   skip(u, now) {
+    // "Skip it": the one we just talked about.
+    if (u.it) { const a = this.about && now - this.about.at < 30 * 60000 ? this.about : null; const j = a && joins().find((x) => x.id === a.id); if (j) u = { ...u, name: j.name, on: a.on || (nextStart(j, now) || u.on), it: false }; else if (joins().filter((x) => starts(x, now - 600000, now + 24 * 3600000).length).length > 1) return this.tell('Which one? For example “skip standup”, or “skip today” for all of them.'); }
     if (u.ask) return this.tell(u.ask);
     const key = dayOf(u.on);
     if (key < dayOf(now)) return this.tell('That message was about a day that’s over.');
@@ -294,7 +310,7 @@ export class Hub {
     const list = named.filter(on);
     if (!list.length) return this.tell(u.name && !named.length ? `I don’t know a meeting called “${u.name}”.` : `Nothing is planned ${word === 'today' ? 'for the rest of today' : word}.`);
     const was = list.map((j) => [j.id, j.once, j.skip]);
-    this.pending = { at: this.now(), undo: () => { for (const [id, once, skip] of was) change(id, (x) => Object.assign(x, { once, skip })); return this.tell(`Okay, I join ${list.map((j) => j.name).join(' and ')} ${word} after all.`); } };
+    this.pending = { at: this.now(), n: this.lines + 1, undo: () => { for (const [id, once, skip] of was) change(id, (x) => Object.assign(x, { once, skip })); return this.tell(`Okay, I join ${list.map((j) => j.name).join(' and ')} ${word} after all.`); } };
     for (const j of list) change(j.id, (x) => { if (x.once && dayOf(x.once) === key) x.once = null; x.skip = [...x.skip.filter((d) => d >= dayOf(now - 86400000)), key]; });
     return this.tell(`Okay, I skip ${list.map((j) => j.name).join(' and ')} ${full}.`);
   }
@@ -330,8 +346,11 @@ export class Hub {
     return this.tell(r.opened ? `The request is open: ${r.url}` : r.url ? `The branch is online. Open the request here: ${r.url}` : `The branch ${r.branch} is online. Open the request on your project’s site.`);
   }
   unmerge(name) {
-    const list = this.pickFrom(G.mergedOnes(), name);
-    if (!list.length) return this.tell(name && G.mergedOnes().length ? `None of my merges matches “${name}”, so nothing is undone. The last one was ${this.label(G.mergedOnes()[0])}.` : 'There’s no merge of mine to undo.');
+    const all = G.mergedOnes();
+    if (!all.length) return this.tell('There’s no merge of mine to undo.');
+    const list = this.pickFrom(all, name);
+    // Something was said beside it: the last one is meant, most likely, and one word settles it.
+    if (!list.length) return this.question(`Should I undo the last merge, ${this.label(all[0])}? Send yes or no.`, () => this.unmergeOne(all[0]));
     if (name && list.length > 1) return this.choose(list, (m) => this.label(m), (m) => this.unmergeOne(m));
     return this.unmergeOne(list[0]); // the latest one
   }

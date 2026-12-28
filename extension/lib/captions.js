@@ -58,24 +58,34 @@
     // Words already on Meet's page that were said before people were told, or during a
     // pause. They stay out, even when the same turn goes on afterwards.
     skip(rows, now) {
-      for (const row of rows) this.skipped.set(row.key, { text: squash(row.text), speaker: squash(row.speaker), at: now || 0 });
+      for (const [i, row] of rows.entries()) this.skipped.set(row.key, { near: [rows[i - 1], rows[i + 1]].map((x) => (x ? loose(x.text) : '')), text: squash(row.text), speaker: squash(row.speaker), at: now || 0 });
       if (rows.length) this.keys = new Set(rows.map((r) => r.key));
     }
 
-    unskipped(row, now, redraw) {
+    unskipped(row, now, redraw, all) {
       const text = squash(row.text);
       let old = this.skipped.get(row.key);
+      // A lone "Yes." may be a new one. It's the old one only beside its old neighbour.
+      const i = (all || []).indexOf(row);
+      const beside = (was) => [all[i - 1], all[i + 1]].some((x) => x && (was.near || []).some((n) => n && loose(x.text).startsWith(n.slice(0, 40))));
       if (old === undefined && !this.blocks.has(row.key)) {
         const words = loose(text);
         const like = (was) => { const w = loose(was.text); return w && words && was.speaker === squash(row.speaker) && (w === words || (words.length > 12 && w.startsWith(words)) || (w.length > 12 && words.startsWith(w))); };
-        old = [...this.skipped.values()].find((was) => (redraw || now - was.at < 5000) && like(was));
+        old = [...this.skipped.values()].find((was) => (now - was.at < 5000 || (redraw && (loose(was.text).length > 12 || beside(was)))) && like(was));
         if (old !== undefined) this.skipped.set(row.key, old);
       }
       if (!old) return text;
-      if (text.length <= old.text.length) return '';
-      // Meet may have corrected the skipped words, so cut at the nearest space.
-      const cut = text.startsWith(old.text) ? old.text.length : Math.max(0, text.lastIndexOf(' ', old.text.length));
-      return text.slice(cut).trim();
+      // Meet gave the row to somebody else.
+      if (old.speaker && row.speaker && squash(row.speaker) !== old.speaker && !loose(text).startsWith(loose(old.text).slice(0, 40))) { this.skipped.delete(row.key); return text; }
+      if (old.size === undefined) Object.assign(old, { size: old.text.length, offset: 0 });
+      // Of a long turn Meet shows only the end, so what's skipped is followed the same way as
+      // what's kept. Only what came after it counts.
+      const next = stitch(old.text, text, old.offset);
+      Object.assign(old, next);
+      if (next.text.length <= old.size) return '';
+      let cut = old.size;
+      if (cut && next.text[cut] !== ' ' && next.text[cut - 1] !== ' ') { const back = next.text.lastIndexOf(' ', cut); const on = next.text.indexOf(' ', cut); cut = on < 0 ? next.text.length : back > 0 && cut - back < 3 ? back : on; }
+      return next.text.slice(cut).trim();
     }
 
     // rows: [{ key, speaker, text }], now: ms since the meeting's notes began.
@@ -89,7 +99,7 @@
       // Rows that vanished this very moment may have been drawn again.
       const gone = new Set([...this.blocks].filter(([k]) => !live.has(k)).map(([, b]) => b));
       for (const row of rows) {
-        const text = this.unskipped(row, now, redraw);
+        const text = this.unskipped(row, now, redraw, rows);
         const speaker = squash(row.speaker) || 'Unknown speaker';
         if (!text) continue;
         let block = this.blocks.get(row.key);

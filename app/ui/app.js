@@ -10,7 +10,7 @@ async function api(path, body) {
   const r = await fetch('/api/' + path, { method: body ? 'POST' : 'GET', headers: { 'x-teammate': key }, body: body && JSON.stringify(body) }).catch(() => { throw new Error('The app isn’t running any more. Start it again on this computer.'); });
   if (/^(picture|shot)\//.test(path)) return r.ok ? r.blob() : null;
   const v = await r.json();
-  if (!r.ok) throw new Error(v.error || 'Something went wrong.');
+  if (!r.ok) throw Object.assign(new Error(v.error || 'Something went wrong.'), { status: r.status });
   return v;
 }
 const el = (tag, props, ...kids) => {
@@ -44,15 +44,24 @@ const link = (label, fn) => button(label, fn, { className: 'link' });
 const show = (v, id) => async () => { view = v; if (id !== undefined) here = id; editing = null; scrollTo(0, 0); await draw(); main.focus({ preventScroll: true }); };
 // Drawing again keeps the keyboard where it was.
 const nameOf = (n) => n.getAttribute('aria-label') || n.textContent || n.placeholder;
-const spot = (a) => [a.tagName, nameOf(a), (a.closest('.row') || main).querySelector('b')?.textContent];
+const spot = (a) => [a.tagName, nameOf(a), a.closest('.row')?.querySelector('b')?.textContent];
+// Words somebody is still typing stay when the page draws itself again.
+let auto = false;
+const typed = () => [...main.querySelectorAll('input:not([type=checkbox]):not([type=file]),textarea')].filter((n) => n.value !== n.defaultValue).map((n) => [n.getAttribute('aria-label') || n.closest('label')?.textContent || n.placeholder, n.value]);
 function page(...kids) {
   const a = main.contains(document.activeElement) && document.activeElement !== main ? document.activeElement : null;
   const was = a ? spot(a) : document.activeElement === document.body || document.activeElement === main ? held : null;
   held = null;
+  const kept = auto ? typed() : [];
+  auto = false;
   main.replaceChildren(...kids.flat(4).filter(Boolean));
+  for (const [k, v] of kept) { const n = [...main.querySelectorAll('input,textarea')].find((x) => (x.getAttribute('aria-label') || x.closest('label')?.textContent || x.placeholder) === k); if (n) { n.value = v; for (let p = n.parentElement; p && p !== main; p = p.parentElement) p.classList.remove('hide'); } }
   if (!was) return;
   const same = [...main.querySelectorAll(was[0])].filter((n) => nameOf(n) === was[1]);
-  const n = same.find((x) => (x.closest('.row') || main).querySelector('b')?.textContent === was[2]) || [...main.querySelectorAll('.row')].find((x) => x.querySelector('b')?.textContent === was[2])?.querySelector('button,input,summary') || main;
+  // Never onto another button: a press of Space meant for scrolling would choose an answer.
+  const row = was[2] && [...main.querySelectorAll('.row')].find((x) => x.querySelector('b')?.textContent === was[2]);
+  if (row) row.tabIndex = -1;
+  const n = same.find((x) => x.closest('.row')?.querySelector('b')?.textContent === was[2]) || row || main;
   n.focus({ preventScroll: true });
 }
 const input = (label, props) => el('label', { className: 'field' }, el('span', { textContent: label }), el(props.rows ? 'textarea' : 'input', { type: props.rows ? undefined : 'text', ...props }));
@@ -410,14 +419,14 @@ function form() {
   const days = new Set(j.days);
   const f = { name: input('Name', { value: j.name, placeholder: 'Weekly standup' }), link: input('Meet link', { value: j.link, placeholder: 'https://meet.google.com/abc-defg-hij' }), time: input('Time', { value: j.time || (j.once ? new Date(j.once).toTimeString().slice(0, 5) : ''), type: 'time' }), project: input('Project folder', { value: j.project, list: 'known' }), date: input('Or once, on', { value: iso(new Date(j.once || Date.now())), type: 'date' }) };
   const val = (x) => f[x].querySelector('input').value.trim();
-  const box = (label, note, key2) => el('label', { className: 'choice' }, el('input', { type: 'checkbox', checked: j[key2], onchange: (e) => { j[key2] = e.target.checked; if (key2 === 'team') { for (const k of ['name', 'link', 'project']) j[k] = val(k); j.time = val('time'); j.days = [...days]; draw(); } } }), el('span', {}, label, ' ', text('span', 'soft', note)));
+  const box = (label, note, key2) => el('label', { className: 'choice' }, el('input', { type: 'checkbox', checked: j[key2], onchange: (e) => { j[key2] = e.target.checked; if (key2 === 'team') document.getElementById('team').classList.toggle('hide', !j.team); } }), el('span', {}, label, ' ', text('span', 'soft', note)));
   page(link('Back', async () => { editing = null; await draw(); }), el('h1', { textContent: j.id ? j.name : 'Add a meeting', style: 'margin-top:14px' }), problem && text('div', 'note', problem),
     f.name, f.link, f.time,
     el('div', { className: 'opts', role: 'group', 'aria-label': 'Days' }, [1, 2, 3, 4, 5, 6, 0].map((d) => el('button', { textContent: DAYS[d], 'aria-pressed': String(days.has(d)), onclick: (e) => { days.has(d) ? days.delete(d) : days.add(d); e.currentTarget.setAttribute('aria-pressed', String(days.has(d))); document.getElementById('once').classList.toggle('hide', days.size > 0); } }))),
     el('div', { className: days.size ? 'hide' : '', id: 'once' }, f.date),
     f.project, el('datalist', { id: 'known' }, state.settings.projects.map((k) => el('option', { value: k }))),
     box('Only my team is in this call', 'then it may speak about the code and earlier decisions', 'team'),
-    j.team && box('Build the agreed changes right after the call', 'on a separate branch', 'build'),
+    el('div', { id: 'team', className: j.team ? '' : 'hide' }, box('Build the agreed changes right after the call', 'on a separate branch', 'build'), (j.strangers || []).map((n) => el('p', { className: 'soft' }, `${n} was new, so it kept the code to itself. `, link('Part of the team', async () => { const { strangers } = await api('teammate', { id: j.id, name: n }); j.strangers = strangers; await draw(); })))),
     el('div', { className: 'acts' }, button('Save', async () => { const t = val('time'); const d = new Date(); if (t) { const [y, mo, dd] = (val('date') || iso(d)).split('-').map(Number); const [h, n] = t.split(':').map(Number); d.setFullYear(y, mo - 1, dd); d.setHours(h, n, 0, 0); if (!days.size && d <= new Date()) throw new Error('That time has passed already.'); } Object.assign(j, { name: val('name'), link: val('link'), time: days.size ? t : '', once: t && !days.size ? d.getTime() : null, project: val('project'), days: [...days] }); await api('join', { ...j, profile: state.settings.seatProfile }); editing = null; await draw(); }, { className: 'main' }), j.id && button('Remove', async () => { await api('unjoin', { id: j.id }); editing = null; await draw(); })));
 }
 
@@ -453,8 +462,9 @@ function progress() {
   else live.replaceChildren(el('span', { textContent: j.say }), el('button', { textContent: 'Stop', onclick: go(() => api('stop', {})) }));
   return on;
 }
+let old = false; // the app was started again, and this page still has the earlier key
 async function draw() {
-  try { state = await api('state'); } catch (e) { down = true; document.getElementById('engines').replaceChildren(); live.classList.add('hide'); page(el('h1', { textContent: 'The app is closed' }), soft('Start Meet Teammate again on this computer. This page goes on by itself.')); return; }
+  try { state = await api('state'); } catch (e) { down = true; document.getElementById('engines').replaceChildren(); live.classList.add('hide'); old = e.status === 401; if (old) return page(el('h1', { textContent: 'This page is from before' }), soft('Meet Teammate was started again since. Use the page it opened then, or start it once more. It opens a new one.')); page(el('h1', { textContent: 'The app is closed' }), soft('Start Meet Teammate again on this computer. This page goes on by itself.')); return; }
   down = false;
   const side = document.getElementById('engines');
   side.replaceChildren(...(state.demo ? ['Demo with prepared answers'] : view === 'settings' || (!isReady() && !state.meetings.length) ? [] : [link('Settings', show('settings'))]));
@@ -465,6 +475,7 @@ async function draw() {
   running = progress();
 }
 setInterval(async () => {
+  if (old) return;
   if (down) return void (Date.now() % 3000 < 900 && draw());
   const waiting = view === 'telegram' && state && state.hub && state.hub.telegram.set && !state.hub.telegram.paired;
   if (!running && !waiting && !(state && state.hub && (state.hub.now || view === 'seat'))) return;
@@ -472,9 +483,9 @@ setInterval(async () => {
   try { state = await api('state'); } catch { return; }
   const now = JSON.stringify([state.hub && [state.hub.now, state.hub.telegram, state.hub.paired, state.hub.log.length], state.meetings.length]);
   const typing = /^(INPUT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '');
-  if (running ? !progress() : was !== now && view !== 'meeting' && !typing) { running = false; await draw(); } else running = progress();
+  if (running ? !progress() : was !== now && view !== 'meeting' && !typing) { running = false; auto = true; await draw(); } else running = progress();
 }, 900);
 document.getElementById('home').onclick = show('home');
 // Coming back from the call or the editor shows what's new.
-addEventListener('focus', () => { const a = document.activeElement; if (state && !running && !editing && !(a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.value)) draw(); });
+addEventListener('focus', () => { const a = document.activeElement; if (state && !running && !editing && !(a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.value)) { auto = true; draw(); } });
 draw();

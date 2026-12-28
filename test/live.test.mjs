@@ -164,11 +164,11 @@ test('nothing that looks like a key is said, and the chat gets the place, not th
 });
 // 251 sentences, each with what it should do with its hand up and with its hand down:
 // g and q speak, a either of them, w wait, n nothing. Played word by word, as captions grow.
-const plays = async (text, hand) => {
+const plays = async (text, hand, name = 'Nova', people = ['Asha Rao', 'Ravi', 'Meera Iyer', 'Nikhil']) => {
   let now = 1.7e12; let got = 0;
-  const seat = new Seat({ name: 'Nova (AI)', now: () => now, send() {}, talk: { ask: async () => {}, hush() {}, close() {} }, speak: async (t) => Buffer.from(t), think: async () => ({ raise: false }) });
+  const seat = new Seat({ name: name + ' (AI)', now: () => now, send() {}, talk: { ask: async () => {}, hush() {}, close() {} }, speak: async (t) => Buffer.from(t), think: async () => ({ raise: false }) });
   seat.invited = async () => { got++; };
-  seat.setPeople(['Asha Rao', 'Ravi', 'Meera Iyer', 'Nikhil', 'Nova (AI)']);
+  seat.setPeople([...people, name + ' (AI)']);
   if (hand) seat.pending = { up: true, say: 'x', about: [], key: ['zz'], t: now, related: now, near: 0, from: 0, sound: Buffer.from('x') };
   const w = text.split(' ');
   for (let i = 1; i <= w.length; i++) { const x = w.slice(0, i).join(' '); seat.words({ key: 'k', speaker: 'Asha Rao', text: i < w.length ? x.replace(/[,.?!]$/, '') : x }); for (let t = 0; t < 350; t += 50) { now += 50; await seat.tick(); } }
@@ -184,6 +184,16 @@ test('251 sentences heard word by word: it hardly ever speaks unasked, and rarel
   }
   t.diagnostic(JSON.stringify(n));
   assert.ok(n.spoke <= 4 && n.missed <= 5, JSON.stringify(n));
+});
+test('201 more, with other names and in Hindi letters', async (t) => {
+  const { readFileSync } = await import('node:fs');
+  const n = { quiet: 0, spoke: 0, asked: 0, missed: 0 };
+  for (const l of readFileSync(new URL('./said-to-others.txt', import.meta.url), 'utf8').split('\n').filter(Boolean)) {
+    const [name, text, up, down] = l.split('|').map((x) => x.trim());
+    for (const [hand, want] of [[true, up], [false, down]]) { if (want === 'a') continue; const spoke = await plays(text, hand, name, ['Priyanka Das', 'Sameer', 'Fatima Shaikh', 'Lukas']); if ('gq'.includes(want)) { n.asked++; if (!spoke) n.missed++; } else { n.quiet++; if (spoke) n.spoke++; } }
+  }
+  t.diagnostic(JSON.stringify(n));
+  assert.ok(n.spoke <= 5 && n.missed <= 1, JSON.stringify(n));
 });
 test('somebody new comes: a point about the code is dropped, and what was said before stays before', async () => {
   const site = { files: new Map([['src/a.js', { name: 'src/a.js', lines: ['const FEE = plan(8);'], test: false }]]), routes: [], all: new Set() };
@@ -223,4 +233,14 @@ test('a very long turn, a new page and a new start: only new words count', async
 test('sentences about keys and long file paths may be said, a key may not', async () => {
   const c = call({ answer: ['The API key setting is in src/components/settings/ApiKeyFormField.tsx. ', 'The key is 9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e. '] });
   await c.say('Ravi', 'Claude, where is the API key setting?', 2500); assert.match(spoken(c), /ApiKeyFormField/); assert.doesNotMatch(spoken(c), /9f8a7b/);
+});
+test('after a break the old question isn’t answered again, however the rest arrives', async () => {
+  const d = call(); const q = 'Claude, which file has the header?';
+  for (const x of [q + ' Fine.', q + ' Fine. And then', q + ' Fine. And then we eat.']) { d.seat.words({ key: 'k', speaker: 'Asha Rao', text: x, from: 0, had: q.length }); await d.wait(800); }
+  assert.equal(d.talk.asked.length, 0);
+});
+test('somebody comes while its hand is up: the point is kept for later, not said to them', async () => {
+  const c = call({ open: true, known: ['Asha Rao', 'Ravi', 'Priya'] }); await c.wait(61000); await c.talkAbout(); assert.equal(c.did('raise').length, 1);
+  c.seat.setPeople(['Asha Rao', 'Ravi', 'Priya']); await c.say('Ravi', 'Claude, go ahead.', 1500);
+  assert.doesNotMatch(spoken(c), /delivery fee/); assert.match(c.seat.unsaid[0].why, /somebody new/); assert.doesNotMatch(c.talk.asked.join(), /above eight/);
 });

@@ -10,7 +10,7 @@ const src = fs.readFileSync(path.join(__dirname, '../extension/seat/seat.js'), '
 function world({ answers = true, people = ['me', 'asha'] } = {}) {
   let now = 1e12; const timers = []; const out = []; const ports = []; const ev = {};
   const w = { inCall: true, people, mic: false, out, ports, rec: { state: 'idle', omit: new Set(), seen: { chat: true }, start: async () => { w.rec.state = 'on'; }, finish: async () => { w.rec.state = 'idle'; out.push({ finished: true }); } } };
-  const page = { meeting: () => ({ code: 'abc-defg-hij' }), inCall: () => w.inCall, liveDevices: () => [], selfName: () => 'Nova (AI)', people: () => new Set(w.people), names: () => ['Asha'], handUp: () => false, hand: () => true, captions: () => ({ rows: w.rows || [] }), chat: () => ({ messages: [] }), turnCaptionsOn() {}, sendChat: async () => true, mic: async (on) => { w.mic = on; return true; }, micOn: () => w.mic, lobby: () => ({}), leaveCall() { w.inCall = false; out.push({ left: true }); }, cancelAsk() {} };
+  const page = { meeting: () => ({ code: 'abc-defg-hij' }), inCall: () => w.inCall, liveDevices: () => [], selfName: () => 'Nova (AI)', people: () => new Set(w.people), names: () => ['Asha'], handUp: () => false, hand: () => true, captions: () => ({ rows: w.rows || [] }), chat: () => ({ messages: w.msgs || [] }), turnCaptionsOn() {}, sendChat: async () => true, mic: async (on) => { w.mic = on; return true; }, micOn: () => w.mic, lobby: () => ({}), leaveCall() { w.inCall = false; out.push({ left: true }); }, cancelAsk() {} };
   const g = {
     MT: { page, captions: { CaptionTracker } }, CustomEvent: class { constructor(t, o) { this.type = t; this.detail = o.detail; } }, MutationObserver: class { observe() {} },
     document: { documentElement: {}, addEventListener: (k, f) => (ev[k] = f), dispatchEvent: (e) => { const m = JSON.parse(e.detail); if (e.type === 'mt-seat-in' && answers && m.do === 'say') ev['mt-seat-out']({ detail: JSON.stringify({ id: m.id, what: 'got' }) }); } },
@@ -46,4 +46,11 @@ test('captions drawn again don’t repeat an old invitation, and a reload starts
   w.rows = [{ key: 1, speaker: 'Asha', text: 'Before anybody was told.' }, { key: 2, speaker: 'Ravi', text: 'Nova, go ahead please now.' }]; await w.go(600);
   w.rows = [{ key: 11, speaker: 'Asha', text: 'Before anybody was told.' }, { key: 12, speaker: 'Ravi', text: 'Nova, go ahead please now.' }]; await w.go(600);
   assert.deepEqual(w.said('words').flat().map((x) => x.text), ['Nova, go ahead please now.']);
+});
+test('what was said and typed during a pause, before a reload or by somebody left out never reaches the app', async () => {
+  const w = world(); w.plan(); await w.go(6000);
+  w.rec.state = 'paused'; w.rows = [{ key: 2, speaker: 'Asha', text: 'Nova, this is private.' }]; w.msgs = [{ id: 'm1', speaker: 'Asha', text: 'private too' }]; await w.go(1000);
+  w.rec.state = 'on'; await w.go(1000); assert.deepEqual(w.said('words'), []);
+  w.rec.omit.add('Ravi'); w.msgs = [...w.msgs, { id: 'm2', speaker: 'Ravi', text: 'leave me out' }, { id: 'm3', speaker: 'Asha', text: 'an old question', printed: 1e12 - 1200000 }]; await w.go(1000); assert.deepEqual(w.said('words'), []);
+  w.msgs = [...w.msgs, { id: 'm4', speaker: 'Asha', text: 'a new one' }]; await w.go(1000); assert.deepEqual(w.said('words').flat().map((x) => x.text), ['a new one']);
 });
