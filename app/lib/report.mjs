@@ -50,7 +50,7 @@ export function summary(m) {
   const here = v.built.filter((i) => i.state !== 'merged');
   const good = v.built.filter((i) => i.ok).length;
   const look = v.built.filter((i) => i.ok === false).length + v.left.filter((i) => i.ok === false).length + (a ? a.extras.length + a.branch.length : 0);
-  return { built: here.length, good, look, kept: v.built.filter((i) => i.kept).length, open: v.open.length, left: v.left.length, merged: !!(run && run.merged && !run.merged.undone) };
+  return { built: here.length, good, look, kept: v.built.filter((i) => i.kept).length, open: v.open.filter((i) => !i.will).length, left: v.left.length, merged: !!(run && run.merged && !run.merged.undone) };
 }
 
 // whole: also everything that was said and shown.

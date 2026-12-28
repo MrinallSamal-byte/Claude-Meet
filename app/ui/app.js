@@ -306,7 +306,7 @@ async function meeting() {
   const bad = left.filter((i) => i.ok === false);
   const later = run && run.before ? Object.keys(run.before).filter((k) => run.before[k].later) : [];
   const next = run && run.state === 'built' && !busy && (!audit || unseen || audit.reviewError);
-  const headline = !r ? null : audit ? `${many(s.built, 'change')} built${s.look ? `, ${s.look} to look at` : audit.clean && s.built ? ' and checked by AI' : ''}${s.open ? `, ${many(s.open, 'question')} for you` : ''}.` : `${many(ready.length + wait.length, 'change')} agreed${ask.length ? `, ${many(ask.length, 'question')} for you` : ''}.`;
+  const headline = !r ? null : audit ? `${many(s.built, 'change')} built${s.look ? `, ${s.look} to look at` : audit.clean && s.built ? ' and checked by AI' : ''}${s.open ? `, ${many(s.open, 'question')} for you` : ''}.` : `${many(ready.length + wait.length, 'change')} agreed${ask.some((i) => !i.will) ? `, ${many(ask.filter((i) => !i.will).length, 'question')} for you` : ''}.`;
   const section = (title, list, row) => list.length > 0 && [el('h2', { textContent: title }), el('div', { className: 'rows' }, list.map((i) => row(m, i)))];
   const err = mine && mine.done && mine.error && mine.error.kind !== 'stopped' && mine.step !== 'merge' ? mine.error : null;
   page(
