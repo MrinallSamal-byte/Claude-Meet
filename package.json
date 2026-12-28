@@ -1,0 +1,13 @@
+{
+  "name": "meet-teammate",
+  "version": "0.1.0",
+  "private": true,
+  "type": "commonjs",
+  "engines": { "node": ">=20" },
+  "bin": { "teammate": "app/bin/teammate.mjs" },
+  "scripts": {
+    "start": "node app/bin/teammate.mjs",
+    "demo": "node app/bin/teammate.mjs demo",
+    "test": "node --test test/*.test.js test/*.test.mjs"
+  }
+}

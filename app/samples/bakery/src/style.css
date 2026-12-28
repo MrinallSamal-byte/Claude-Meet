@@ -1,0 +1,4 @@
+:root { --button: #2255cc; --ink: #222222; }
+body { font: 18px/1.5 Georgia, serif; color: var(--ink); max-width: 40rem; margin: 3rem auto; padding: 0 1rem; }
+.order { background: var(--button); color: #ffffff; border: 0; border-radius: 6px; padding: 0.8rem 1.4rem; font: inherit; }
+footer { margin-top: 3rem; font-size: 0.9rem; }

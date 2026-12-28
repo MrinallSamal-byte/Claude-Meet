@@ -17,7 +17,7 @@
   .small .body{display:none}
   p{color:#55534b}
   textarea,input[type=text]{width:100%;border:1px solid #dcd9ce;border-radius:8px;padding:8px 9px;background:#fff;resize:vertical;font-size:12.5px;line-height:1.4}
-  textarea{min-height:104px}
+  textarea{min-height:104px;field-sizing:content;max-height:190px}
   button{border:0;border-radius:8px;padding:9px 12px;background:#ece9df;cursor:pointer;font-weight:550}
   button:hover{background:#e2decf}
   button.main{background:#1b1b19;color:#fbfaf7}button.main:hover{background:#35342f}

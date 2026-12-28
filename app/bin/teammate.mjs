@@ -1,0 +1,107 @@
+#!/usr/bin/env node
+import { spawn, execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+if (Number(process.versions.node.split('.')[0]) < 20) { console.error('Meet Teammate needs Node.js 20 or newer. Get it from nodejs.org.'); process.exit(1); }
+const here = path.dirname(fileURLToPath(import.meta.url));
+const samples = path.join(here, '..', 'samples');
+const [cmd = 'open', ...rest] = process.argv.slice(2);
+const flag = (n) => { const i = rest.indexOf('--' + n); return i < 0 ? null : rest[i + 1] && !rest[i + 1].startsWith('--') ? rest[i + 1] : true; };
+const say = (t) => console.log(t);
+
+function show(url) {
+  if (flag('no-browser')) return;
+  const [file, ...args] = process.platform === 'darwin' ? ['open', url] : process.platform === 'win32' ? ['rundll32', 'url.dll,FileProtocolHandler', url] : ['xdg-open', url];
+  try { spawn(file, args, { stdio: 'ignore', detached: true }).on('error', () => {}).unref(); } catch {}
+}
+
+function sampleProject(where) {
+  fs.cpSync(path.join(samples, 'bakery'), where, { recursive: true });
+  fs.renameSync(path.join(where, 'gitignore.txt'), path.join(where, '.gitignore'));
+  const git = (...a) => execFileSync('git', a, { cwd: where, stdio: 'pipe' });
+  git('init', '-q');
+  git('config', 'user.name', 'Sample');
+  git('config', 'user.email', 'sample@example.com');
+  git('config', 'commit.gpgsign', 'false');
+  git('add', '-A');
+  git('commit', '-qm', 'Bakery site');
+  return where;
+}
+
+async function open(demo) {
+  let engine = null;
+  if (demo) {
+    const { plug } = await import('../lib/engines.mjs');
+    ({ engine } = await import('../samples/recorded.mjs'));
+    plug(engine);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'meet-teammate-demo-'));
+    process.env.MEET_TEAMMATE_HOME = path.join(dir, 'app');
+    process.env.MEET_TEAMMATE_DOWNLOADS = path.join(dir, 'none');
+    const project = sampleProject(path.join(dir, 'bakery'));
+    const { Meeting, saveSettings } = await import('../lib/work.mjs');
+    saveSettings({ projects: [project] });
+    Meeting.open(path.join(samples, 'bakery.meeting.json'));
+    process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
+  }
+  const { serve } = await import('../lib/server.mjs');
+  const s = await serve({ port: Number(flag('port')) || 0, demo: engine });
+  say(`Meet Teammate is open at ${s.url}\nKeep this window open while you use it. Press Ctrl+C to close it.`);
+  show(s.url);
+  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(0));
+}
+
+const commands = {
+  open: () => open(false),
+  demo: () => open(true),
+
+  async doctor() {
+    const { available, choose } = await import('../lib/engines.mjs');
+    const { settings } = await import('../lib/work.mjs');
+    const { find } = await import('../lib/proc.mjs');
+    const list = await available();
+    say(`Node.js ${process.versions.node}: ready`);
+    say(find('git') ? 'Git: ready' : 'Git: not found. Install it from git-scm.com.');
+    for (const e of list) say(`${e.name}: ${!e.installed ? 'not installed' : e.risk ? 'not safe to use. ' + e.risk : e.signedIn === false ? 'installed, not signed in. ' + e.signIn : e.signedIn ? 'ready' : 'installed. Whether it’s signed in shows on the first use'}`);
+    const u = choose(list, settings());
+    say(u.build ? `${u.build} will build, ${u.audit} will check.` : 'Install and sign in to one of the two AI programs to go on.');
+  },
+
+  // Sorts sample meetings with known right answers, using the person's own AI program.
+  async score() {
+    const { score } = await import('../lib/score.mjs');
+    process.exitCode = await score({ say, only: flag('engine'), quick: !!flag('quick') });
+  },
+
+  // Everything in one go: builds what was finalized, leaves every question open.
+  async run() {
+    const file = rest.find((a) => !a.startsWith('--') && a !== flag('project'));
+    const { Meeting, sort, build, audit, engines } = await import('../lib/work.mjs');
+    const { html, summary } = await import('../lib/report.mjs');
+    if (!file) throw new Error('Name the meeting file: teammate run "meeting.json" --project folder');
+    const m = Meeting.open(file);
+    const { use } = await engines();
+    if (!use.sort) throw new Error('No AI program is ready. Run “teammate doctor”.');
+    const o = { say, use };
+    if (!m.sorted) await sort(m, o);
+    if (summary(m).open) say('Some topics need you. They are left alone.');
+    await build(m, flag('project') || process.cwd(), o);
+    await audit(m, o);
+    const s = summary(m);
+    const out = path.join(process.cwd(), path.basename(file).replace(/\.(meeting\.json|json|txt|md)$/i, '') + ' review.html');
+    fs.writeFileSync(out, html(m));
+    say(`${s.built} built, ${s.look} to look at, ${s.open} for you to decide, ${s.left} left out.\nBranch: ${m.run.branch}\nReview: ${out}`);
+  },
+
+  help() {
+    say(`teammate            open the review page
+teammate demo       try it with a sample meeting, no AI and no sign-in
+teammate doctor     see what is ready on this computer
+teammate score      test your AI program on sample meetings with known answers
+teammate run FILE --project FOLDER    do everything in one go`);
+  },
+};
+const fn = Object.hasOwn(commands, cmd) ? commands[cmd] : commands.help;
+Promise.resolve(fn()).catch((e) => { console.error(e.message); process.exit(1); });

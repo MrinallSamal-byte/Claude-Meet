@@ -1,0 +1,56 @@
+// The review as one file that can be kept or sent on. No scripts, nothing loaded from outside.
+import { clock } from './timeline.mjs';
+import { plan } from './work.mjs';
+
+const h = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const NAMES = { deferred: 'Deferred', rejected: 'Rejected', brainstorm: 'Idea only', conflict: 'Needs you', skipped: 'You left it out', finalized: 'Not built' };
+
+// One place that decides what the review says, for the page, the file and the terminal.
+export function review(m) {
+  const run = m.run;
+  const items = plan(m);
+  const audit = run && run.audit;
+  const rows = { built: [], open: [], left: [] };
+  for (const i of items) {
+    const r = run && run.items[i.id];
+    const base = { id: i.id, title: i.title, change: i.change, quotes: i.quotes, agreement: i.agreement, earlier: i.earlier, screens: i.screens, reason: i.reason, status: i.status, answered: !!i.answered, answer: i.answer || '', question: i.question, options: i.options, holds: i.holds };
+    if (i.status === 'conflict') rows.open.push({ ...base, kind: 'question' });
+    else if (i.status !== 'finalized') { const a = audit && audit.left[i.id]; rows.left.push({ ...base, label: NAMES[i.status], ok: a ? a.ok : null, notes: a ? a.notes : [] }); }
+    else if (!r || r.state === 'waiting') rows.open.push({ ...base, kind: run ? 'waiting' : 'ready' });
+    else if (r.state === 'done' || r.state === 'already') { const a = audit && audit.items[i.id]; rows.built.push({ ...base, state: r.state, commit: r.commit, files: r.files || [], summary: r.summary, repaired: r.repaired, checks: r.checks, ok: r.state === 'already' ? null : a ? a.ok : null, notes: a ? a.notes : [], file: a && a.file, line: a && a.line }); }
+    else rows.open.push({ ...base, kind: r.state, question: r.question || i.question, why: r.why || [], failed: r.failed, tail: r.tail });
+  }
+  return rows;
+}
+
+export function summary(m) {
+  const v = review(m);
+  const run = m.run;
+  const a = run && run.audit;
+  const good = v.built.filter((i) => i.ok).length;
+  const look = v.built.filter((i) => i.ok === false).length + v.left.filter((i) => i.ok === false).length + (a ? a.extras.length + a.branch.length : 0);
+  return { built: v.built.length, good, look, open: v.open.length, left: v.left.length };
+}
+
+export function html(m) {
+  const tl = m.timeline;
+  const v = review(m);
+  const run = m.run || {};
+  const a = run.audit;
+  const pic = (id) => (tl.pictures[id] ? `<img alt="Shared screen ${h(id)}" src="data:image/${tl.pictures[id].type};base64,${tl.pictures[id].base64}">` : '');
+  const quote = (q) => `<blockquote><time>${h(q.at)}</time> <b>${h(q.speaker)}</b> “${h(q.quote)}”</blockquote>`;
+  const proof = (i) => [...new Map([...i.quotes, ...i.agreement].map((q) => [q.line + q.quote, q])).values()].sort((x, y) => x.t - y.t).map(quote).join('') + i.screens.map(pic).join('');
+  const mark = (ok) => (ok === true ? '<span class="ok">Checked</span>' : ok === false ? '<span class="look">Look at this</span>' : '<span class="soft">Not checked</span>');
+  const notes = (n) => (n.length ? `<ul class="look">${n.map((x) => `<li>${h(x)}</li>`).join('')}</ul>` : '');
+  const built = v.built.map((i) => `<article><h3>${h(i.title)} ${i.state === 'already' ? '<span class="soft">Already there</span>' : mark(i.ok)}</h3><p>${h(i.change)}</p>${notes(i.notes)}${i.line ? `<p class="code"><code>${h(i.file)}</code> <code>${h(i.line)}</code></p>` : ''}<p class="soft">${i.commit ? `Commit ${h(i.commit.slice(0, 7))} in ${h(i.files.join(', '))}` : h(i.summary)}${i.answered ? '. You decided this on the review page' : ''}</p>${i.earlier.length ? `<p class="soft">Earlier versions, not used: ${i.earlier.map((e) => `<s>${h(e.value)}</s>`).join(', ')}</p>` : ''}${proof(i)}</article>`).join('');
+  const open = v.open.map((i) => `<article><h3>${h(i.title)}</h3><p>${h(i.kind === 'question' || i.kind === 'question' ? i.question : i.kind === 'broke' ? `Not kept: it broke ${(i.failed || []).join(', ')}.` : i.kind === 'held' ? (i.why || []).join(' ') : i.question || 'Not built yet.')}</p>${i.options.length ? `<p class="soft">Options: ${h(i.options.join(' or '))}</p>` : ''}${i.holds.map((x) => `<p class="soft">${h(x.why)}${x.quote ? ` <time>${h(x.at)}</time> ${h(x.speaker)}: “${h(x.quote)}”` : ''}</p>`).join('')}${proof(i)}</article>`).join('');
+  const left = v.left.map((i) => `<article><h3>${h(i.title)} <span class="soft">${h(i.label)}</span> ${i.ok === true ? '<span class="ok">Not in the code</span>' : mark(i.ok)}</h3>${notes(i.notes)}<p class="soft">${h(i.reason)}</p>${i.quotes.map(quote).join('')}</article>`).join('');
+  const extra = a && (a.extras.length || a.branch.length) ? `<h2>Also look at</h2>${[...a.branch.map((b) => `<p class="look">${h(b)}</p>`), ...a.extras.map((x) => `<article><p>${h(x.note)}</p><p class="code"><code>${h(x.file)}</code> <code>${h(x.line)}</code></p></article>`)].join('')}` : '';
+  const checks = run.before ? Object.entries(run.before).map(([k, b]) => `${h(k)} ${b.ok ? 'passed' : 'already failed'} before the changes`).join(', ') : '';
+  const s = summary(m);
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${h(tl.title)}: review</title><style>:root{color-scheme:light dark;--ink:#1b1b19;--soft:#5b594f;--line:#e2dfd3;--bg:#fbfaf7;--ok:#1d6b45;--look:#8f4f00}@media(prefers-color-scheme:dark){:root{--ink:#f1efe8;--soft:#a9a69b;--line:#33322e;--bg:#171715;--ok:#5cc792;--look:#eab566}}body{font:15px/1.55 system-ui,sans-serif;color:var(--ink);background:var(--bg);max-width:760px;margin:0 auto;padding:48px 24px 80px}h1{font-size:27px;line-height:1.2;letter-spacing:-.015em;margin:0}h2{font-size:19px;margin:44px 0 4px}h3{font-size:16px;margin:0 0 4px}article{border-top:1px solid var(--line);padding:18px 0}p{margin:4px 0}.soft,time{color:var(--soft)}h3 span{font-weight:400;font-size:14px;margin-left:6px}.ok{color:var(--ok)}.look{color:var(--look)}blockquote{margin:8px 0;padding-left:12px;border-left:2px solid var(--line)}img{max-width:100%;border:1px solid var(--line);border-radius:8px;margin-top:8px}code{font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}.code{border:1px solid var(--line);border-radius:8px;padding:8px 10px}ul{margin:4px 0;padding-left:18px}</style>
+<h1>${h(tl.title)}</h1><p class="soft">${h((tl.startedAt || '').slice(0, 10))}${tl.people.length ? '. ' + h(tl.people.join(', ')) : ''}</p>
+<p>${s.built} built, ${s.open} for you to decide, ${s.left} left out.${run.branch ? ` Branch <code>${h(run.branch)}</code> in ${h(run.project)}.` : ''}${s.look ? ` <span class="look">${s.look} to look at.</span>` : a && a.clean ? ' <span class="ok">Every change matches a decision.</span>' : ''}</p>${checks ? `<p class="soft">${checks}.</p>` : ''}${a && a.reviewError ? `<p class="look">The reviewer didn’t finish: ${h(a.reviewError.message)}</p>` : ''}
+${open ? `<h2>For you to decide</h2>${open}` : ''}${built ? `<h2>Built</h2>${built}` : ''}${extra}${left ? `<h2>Left out</h2>${left}` : ''}</html>`;
+}
+export { clock };

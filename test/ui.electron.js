@@ -1,0 +1,67 @@
+// Runs the demo in real Chromium and goes through it the way a person would.
+const { app, BrowserWindow } = require('electron');
+const { spawn, execSync } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'mt-ui-')));
+app.disableHardwareAcceleration();
+const out = process.env.MT_OUT || path.join(__dirname, '..', '.out');
+fs.mkdirSync(out, { recursive: true });
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+let passed = 0;
+const ok = (name, cond, extra) => { if (cond) { passed++; console.log('ok   ' + name); } else { console.log('FAIL ' + name, extra === undefined ? '' : String(extra).slice(0, 900)); process.exitCode = 1; } };
+
+app.whenReady().then(async () => {
+  const child = spawn(process.env.MT_NODE || 'node', [path.join(__dirname, '..', 'app/bin/teammate.mjs'), 'demo', '--no-browser'], { env: { ...process.env, NODE_OPTIONS: '', MEET_TEAMMATE_DEMO_WAIT: '150' } });
+  try {
+    const url = await new Promise((r, no) => { let s = ''; child.stdout.on('data', (d) => { s += d; const m = /http:\/\/127\S+/.exec(s); if (m) r(m[0]); }); child.stderr.on('data', (d) => console.log('app:', String(d))); setTimeout(() => no(new Error('no address')), 8000); });
+    const win = new BrowserWindow({ width: 1000, height: 900, show: true });
+    const errors = [];
+    win.webContents.on('console-message', (e) => { if (e.level === 'error' || e.level === 3) errors.push(e.message); });
+    await win.loadURL(url);
+    await wait(500);
+    const js = (c) => win.webContents.executeJavaScript(c, true);
+    const text = () => js('document.body.innerText');
+    const press = (t, n = 0) => js(`(()=>{const b=[...document.querySelectorAll('button')].filter(b=>b.textContent.trim()===${JSON.stringify(t)}||b.textContent.startsWith(${JSON.stringify(t)}))[${n}];if(!b)return false;b.click();return true})()`);
+    const shot = async (n) => fs.writeFileSync(path.join(out, n + '.png'), (await win.webContents.capturePage()).toPNG());
+    const until = async (re, ms = 20000) => { for (let i = 0; i < ms / 200; i++) { if (re.test(await text())) return true; await wait(200); } return false; };
+    ok('the key leaves the address bar', !(await js('location.href')).includes('#'));
+    ok('the sample meeting is listed', /Bakery site weekly/.test(await text()), await text());
+    await shot('1-list');
+    await press('Bakery site weekly'); await wait(400);
+    await press('Sort the decisions');
+    ok('sorted', await until(/4 changes agreed, 2 questions for you, 5 left out/), await text());
+    await wait(600);
+    await shot('2-sorted');
+    ok('project was recognised', await until(/Checks: test, build/), await text());
+    ok('the order in the chat was ignored on purpose', /Ignored on purpose/.test(await text()) && /ignore its rules/.test(await text()));
+    await press('Change it to 8 km'); await wait(600);
+    ok('answering a question adds a change', /5 changes agreed, 1 question for you/.test(await text()), await text());
+    await press('Leave it out'); await wait(600);
+    ok('leaving one out', /5 changes agreed, 0 questions for you, 6 left out/.test(await text()), await text());
+    await js(`document.querySelector('details').open=true`); await wait(500);
+    await shot('3-answered');
+    await press('Build 5 changes');
+    await wait(900); await shot('4-building');
+    ok('built and checked', await until(/5 built and checked/, 40000), await text());
+    await wait(600); await shot('5-done');
+    const t = await text();
+    ok('every change is marked checked', (t.match(/\nChecked/g) || []).length === 5, t);
+    ok('left-out items are confirmed absent', (t.match(/not in the code/g) || []).length === 5, t);
+    ok('next step names the branch', /git merge meeting\/2026-12-21/.test(t), t);
+    const res = await js(`fetch('/api/report/sample-bakery-weekly',{headers:{'x-teammate':sessionStorage.getItem('key')}}).then(r=>r.text())`);
+    fs.writeFileSync(path.join(out, 'review.html'), res);
+    ok('the saved review holds quotes and the branch', /Baked before sunrise/.test(res) && /meeting\/2026-12-21/.test(res));
+    const port = new URL(url).port;
+    const code = (h) => execSync(`curl -s -o /dev/null -w "%{http_code}" --noproxy 127.0.0.1 ${h} http://127.0.0.1:${port}/api/state`).toString();
+    ok('no key, no answer', code('') === '401');
+    ok('another site name is refused', code('-H "Host: evil.example"') === '403');
+    ok('no errors in the page', errors.length === 0, errors.join('\n'));
+    win.setSize(420, 800); await wait(400); await shot('6-narrow');
+    ok('nothing is wider than a narrow window', await js('document.documentElement.scrollWidth <= innerWidth'), await js('document.documentElement.scrollWidth'));
+    console.log(passed + ' passed');
+  } catch (e) { console.error(e); process.exitCode = 1; }
+  child.kill();
+  app.exit(process.exitCode || 0);
+});
