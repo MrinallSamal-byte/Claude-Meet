@@ -11,7 +11,7 @@ It works with your own Claude Pro or Google AI Pro plan, through the makers' own
 
 ## Start
 
-You need [Node.js](https://nodejs.org) 20 or newer, Git, Chrome, and one of [Claude Code](https://code.claude.com/docs/en/setup) or [Antigravity CLI](https://antigravity.google/docs/cli), signed in.
+You need [Node.js](https://nodejs.org) 20 or newer, [Git](https://git-scm.com/downloads), Chrome, and one of [Claude Code](https://code.claude.com/docs/en/setup) or [Antigravity CLI](https://antigravity.google/docs/cli), signed in.
 
 1. Download this project and unpack it. Put the folder where it can stay, because Chrome uses a part of it.
 2. Open `start.command` on a Mac, `start.bat` on Windows, or `./start.sh` on Linux.
@@ -19,11 +19,7 @@ You need [Node.js](https://nodejs.org) 20 or newer, Git, Chrome, and one of [Cla
 
 The first time, your computer may refuse a file it got from the internet. On a Mac, open System Settings, Privacy & Security, and press **Open Anyway**. On Windows, press **More info**, then **Run anyway**.
 
-To look around first, with a sample meeting and no sign-in:
-
-```
-node app/bin/teammate.mjs demo
-```
+To look around first, press **look at a sample** on that page. It needs no sign-in and sends nothing.
 
 ## In a call
 

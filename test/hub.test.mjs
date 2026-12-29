@@ -145,3 +145,13 @@ test('its own questions can be answered, a booking can be taken back, and a yes 
   // Days away: everything missed in one line.
   h.armed = null; t = new Date(2027, 0, 8, 9).getTime(); h.clockwork(); assert.match(said.at(-1), /I missed 3 meetings/); } finally { h.close(); J.saveJoins([]); }
 });
+test('“don’t join” right after a booking takes that one back and touches no other', async () => {
+  const { Hub } = await import('../app/lib/hub.mjs'); const t = new Date(2027, 0, 4, 14).getTime(); const said = [];
+  const h = new Hub({ jobs: { run: async () => null, busy: () => false }, uses: () => ({}), open() {}, now: () => t }); h.telegram.tell = async (x) => { said.push(x); return true; }; const say = async (text) => { await h.told({ text, sent: t }); return said.at(-1); };
+  try { for (const no of ['don’t join', 'dont come', 'forget it', 'no need', 'skip it', 'never mind']) {
+    J.saveJoins([]); J.putJoin({ name: 'Standup', link: 'meet.google.com/aaa-bbbb-ccc', profile: 'P', days: [1, 2, 3, 4, 5], time: '17:00' }); J.putJoin({ name: 'Design review', link: 'meet.google.com/ddd-eeee-fff', profile: 'P' });
+    await say('join design review tomorrow at 6 pm'); assert.match(await say(no), /skip Design review tomorrow/, no);
+    const [st, d] = ['Standup', 'Design review'].map((n) => J.joins().find((j) => j.name === n)); assert.deepEqual(st.skip, [], no); assert.equal(d.once, null, no);
+  }
+  await say('join design review tomorrow at 6 pm'); assert.match(await say('skip today'), /skip Standup today/); assert.ok(J.joins().find((j) => j.name === 'Design review').once, 'today is another day'); } finally { h.close(); J.saveJoins([]); }
+});

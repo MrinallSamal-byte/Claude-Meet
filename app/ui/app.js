@@ -240,6 +240,8 @@ function chooser(m, n, strong) {
     press.disabled = !project.ok || !n;
   };
   field.addEventListener('change', go(look));
+  // A pasted path is looked at right away, so the button is ready when they reach for it.
+  let soon; field.addEventListener('input', () => { clearTimeout(soon); soon = setTimeout(() => { if (field.isConnected) look().catch(() => {}); }, 300); });
   press.addEventListener('click', go(async () => { await look(); if (project.ok) { await api(located ? 'build' : 'locate', { id: m.id, folder: project.folder }); await draw(); } }));
   look().catch(() => {});
   return el('div', { className: 'end' }, !fixed && el('label', { className: 'field' }, el('span', { textContent: 'Project folder' }), field), el('datalist', { id: 'known' }, known.map((k) => el('option', { value: k }))), info, fixed && project && project.for === m.id && !project.ok && link('Choose another folder', async () => { opened.add('folder'); await draw(); }), el('div', { className: 'acts', style: 'margin-top:14px' }, press, text('span', 'soft', located ? 'On a new branch. Your own folder isn’t touched.' : 'Nothing is edited yet.')));

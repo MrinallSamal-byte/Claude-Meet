@@ -15,7 +15,7 @@ const midnight = (now, add = 0) => { const d = new Date(now); return new Date(d.
 // The day somebody means: { d } its midnight, { ask } unclear, or null when none was named.
 export function dayIn(text, now = Date.now()) {
   const s = ' ' + text.toLowerCase().replace(/[,·⋅•\n]+|[.!?;:]+(?=\s|$)/g, ' ').replace(/\s+/g, ' ') + ' ';
-  if (/ (?:day after tomorrow|parso|parson|parsoon) /.test(s)) return { d: midnight(now, 2) };
+  if (/ (?:day after tomorrow|parso|parson|parsoon) | day after (?=$|at |\d)/.test(s)) return { d: midnight(now, 2) };
   if (/ (?:tomorrow|tmrw|tmr|kal) /.test(s)) return { d: midnight(now, 1) };
   const m = new RegExp(` (\\d{1,2})(?:st|nd|rd|th)? (?:of )?${M}(?= )`).exec(s) || new RegExp(` ${M} (\\d{1,2})(?:st|nd|rd|th)?(?![:.\\d])(?= )`).exec(s);
   if (m) {
@@ -111,17 +111,18 @@ const TALK = /\b(?:did|has|have (?:you|they|we)|he|she|they|we|when|should|shall
 // What may stand in front of an order without changing it.
 const ORDER = "(?:(?:please|pls|plz|ok|okay|yes|yeah|yep|haan|ji|now|abhi|ab|hey|hi|hello|bot|bhai|bro|and|so|then|great|good|nice|perfect|fine|thanks|thank you|lgtm|done|all|everything|both|is|are|it|they|them|this|looks?|works?|checked|verified|tested|reviewed|approved|i ve|i have|i|we ve|we have|just|go ahead|can you|could you|will you|would you) )*";
 const UNDO_WORDS = new Set("merge the that this it last latest previous of from for in into on main master branch please pls plz now thanks bro bhai changes change my a".split(' '));
-const MERGE_WORDS = new Set("merge ship one it them that this these those the a my change changes into in to main mian master ok okay yes yeah yep haan ji now abhi please pls plz and all both verified checked i i've ive ve have done looks look good fine great perfect everything kar karo kardo krdo do go ahead of from for on bhai bro hey hi bot can could will would you just so then lgtm approved ab isko ise usko ko mein me thanks thank".split(' '));
+const MERGE_WORDS = new Set("merge ship one it them that this these those the a my change changes into in to main mian master ok okay yes yeah yep haan ji now abhi please pls plz and all both verified checked i i've ive ve have done looks look good fine great perfect everything sab theek thik hai sahi badhiya accha acha kar karo kardo krdo do go ahead of from for on bhai bro hey hi bot can could will would you just so then lgtm approved ab isko ise usko ko mein me thanks thank".split(' '));
 const rest = (t, set) => t.split(/\s+/).filter((w) => w && !set.has(w) && !/^\w*br?an?ch\w*$/.test(w)).join(' ');
-const bare = (t) => t.replace(/[!?;,]+|\.(?=\s|$)/g, ' ').replace(new RegExp(`\\b\\d{1,2}(?:st|nd|rd|th)? (?:of )?${M}\\b|\\b${M} \\d{1,2}(?:st|nd|rd|th)?\\b`, 'gi'), ' ').replace(/time zone:.*/i, ' ').replace(/video call link:?/i, ' ').replace(/\d{1,2}(?:[:.]\d{2})? ?(?:[ap]\.?m\.?)? ?[-–—] ?\d{1,2}(?:[:.]\d{2})? ?(?:[ap]\.?m\.?)?/gi, ' ').replace(/https?:\/\/\S+|meet\.google\.com\/\S+/gi, ' ').replace(/\b(?:at|by|@) ?\d{1,2}(?:[:.]\d{2})? ?(?:a\.?m\.?|p\.?m\.?)?(?=\s|$|,)/gi, ' ').replace(/\b\d{1,2}(?:[:.]\d{2})? ?(?:a\.?m\.?|p\.?m\.?|baje|o.?clock)(?=\s|$|,)/gi, ' ').replace(/\b\d{1,2}[:.]\d{2}\b/g, ' ').replace(/\bin (?:about )?(?:an?|half an|\d+) (?:min(?:ute)?s?|hours?|hrs?)\b/gi, ' ').replace(/\b(?:every ?day|daily|every|each|weekdays?|on|today|tonight|tomorrow|tmrw|tmr|kal|aaj|raat|rn|ist|bro|pls|plz|kar|karo|kardo|krdo|do|lo|ko|ka|ke|ki|me|mein|half past|quarter past|quarter to|after \d+ min(?:ute)?s?|google|joining info|evening|morning|afternoon|shaam|subah|noon|midnight|day after|next|coming|from|till|until|to|[ap]\.?m\.?|hey|hi|hello|bot|can|could|will|would|you|us|go|into|then|again|ok|okay|just|need|want|i|parso|lena|dena|ja|jao|should|must|have|ho|hai|(?:sun|mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?)(?:days?)?|please|now|right now|abhi|the|my|our|meeting|meet|call|link|this|and|with|for me)\b/gi, ' ').replace(/\bfrom \d{1,2} (?:to|till|until) \d{1,2}\b/gi, ' ').replace(/(^|\s)['’]s?(?=\s|$)/g, ' ').replace(/[,.!?·⋅•]+/g, ' ').replace(/\s+/g, ' ').trim();
+const bare = (t) => t.replace(/https?:\/\/\S+|meet\.google\.com\/\S+/gi, ' ').replace(/[!?;,]+|\.(?=\s|$)/g, ' ').replace(new RegExp(`\\b\\d{1,2}(?:st|nd|rd|th)? (?:of )?${M}\\b|\\b${M} \\d{1,2}(?:st|nd|rd|th)?\\b`, 'gi'), ' ').replace(/time zone:.*/i, ' ').replace(/video call link:?/i, ' ').replace(/\d{1,2}(?:[:.]\d{2})? ?(?:[ap]\.?m\.?)? ?[-–—] ?\d{1,2}(?:[:.]\d{2})? ?(?:[ap]\.?m\.?)?/gi, ' ').replace(/https?:\/\/\S+|meet\.google\.com\/\S+/gi, ' ').replace(/\b(?:at|by|@) ?\d{1,2}(?:[:.]\d{2})? ?(?:a\.?m\.?|p\.?m\.?)?(?=\s|$|,)/gi, ' ').replace(/\b\d{1,2}(?:[:.]\d{2})? ?(?:a\.?m\.?|p\.?m\.?|baje|o.?clock)(?=\s|$|,)/gi, ' ').replace(/\b\d{1,2}[:.]\d{2}\b/g, ' ').replace(/\bin (?:about )?(?:an?|half an|\d+) (?:min(?:ute)?s?|hours?|hrs?)\b/gi, ' ').replace(/\b(?:every ?day|daily|every|each|weekdays?|on|today|tonight|tomorrow|tmrw|tmr|kal|aaj|raat|rn|ist|bro|pls|plz|kar|karo|kardo|krdo|do|lo|ko|ka|ke|ki|me|mein|half past|quarter past|quarter to|after \d+ min(?:ute)?s?|google|joining info|evening|morning|afternoon|shaam|subah|noon|midnight|day after|next|coming|from|till|until|to|[ap]\.?m\.?|hey|hi|hello|bot|can|could|will|would|you|us|go|into|then|again|ok|okay|just|need|want|i|parso|lena|dena|ja|jao|should|must|have|ho|hai|(?:sun|mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?)(?:days?)?|please|now|right now|abhi|the|my|our|meeting|meet|call|link|this|and|with|for me)\b/gi, ' ').replace(/\bfrom \d{1,2} (?:to|till|until) \d{1,2}\b/gi, ' ').replace(/(^|\s)['’]s?(?=\s|$)/g, ' ').replace(/[,.!?·⋅•]+/g, ' ').replace(/\s+/g, ' ').trim();
 
 // names: the saved meetings. One of them inside the message is taken as the name first, so
 // that "join Friday demo at 5 PM" isn't read as a day.
 export function understand(text, now = Date.now(), names = []) {
   const whole = String(text || '').trim();
-  let raw = whole;
+  // The dial-in part of a copied invitation is all numbers and says nothing for a computer.
+  let raw = whole.replace(/\s*\b(?:or dial|join by phone|more phone numbers|dial-?in)\b[\s\S]*/i, '').replace(/to join the (?:video )?(?:meeting|call),? click this link:?/i, ' ').trim();
   let known = '';
-  if (/\b(?:join|skip|cancel|leave|no)\b/i.test(raw)) for (const n of [...names].sort((a, b) => b.length - a.length)) {
+  if (/\b(?:join|skip|cancel|leave|no)\b/i.test(raw) || (!meetLink(raw) && !/\b(?:merge|undo|revert)\b/i.test(raw) && when(raw, now))) for (const n of [...names].sort((a, b) => b.length - a.length)) {
     const at = raw.toLowerCase().indexOf(n.toLowerCase());
     if (at < 0 || !n || /[\p{L}\p{N}]/u.test(raw[at - 1] || '') || /[\p{L}\p{N}]/u.test(raw[at + n.length] || '')) continue;
     known = n; raw = (raw.slice(0, at) + ' ' + raw.slice(at + n.length)).replace(/\s+/g, ' ').trim(); break;
@@ -137,6 +138,8 @@ export function understand(text, now = Date.now(), names = []) {
   }
   // A thumb is a yes only when it's the whole message.
   if (/^\s*(?:(?:👍|👌|✅)[\u{1F3FB}-\u{1F3FF}\uFE0F]?\s*)+$/u.test(whole)) return { do: 'yes' };
+  // "tomorrow's standup"
+  raw = raw.replace(/\b(today|tonight|tomorrow|tomm?orr?ow|(?:sun|mon|tues|wednes|thurs|fri|satur)day|sun|mon|tue|wed|thu|fri|sat)['’]s\b/gi, '$1');
   for (const [slip, w] of SLIPS) if (!meetLink(raw)) raw = raw.replace(slip, w);
   const t = plain(raw.replace(/\b(kar ?do|karo|kar ?dena|kar ?lo|krdo) na\b/gi, '$1')).replace(/\b(don|doesn|isn|can|what|won) (t|s)\b/g, "$1'$2").replace(/(\d ?[ap])\.m\b/g, '$1m');
   const you = /\b(?:can|could|will|would|should|must) you\b|\byou (?:can|could|will|should|must|have to)\b/g;
@@ -193,7 +196,7 @@ export function understand(text, now = Date.now(), names = []) {
   if (known && /^(?:change|move|shift|reschedule)\b/.test(t)) return { do: 'change', name: known };
   if (/^(?:stop joining|remove|delete|forget)\b/.test(t)) return { do: 'remove', name: known };
   if (two && /\b(?:join|skip|cancel)\b/.test(t)) return { do: 'onething' };
-  const lead = '^(?:(?:please|pls|plz|ok|okay|and|so|then|hey|hi|bot)\\s+)*';
+  const lead = '^(?:(?:please|pls|plz|ok|okay|and|so|then|hey|hi|bot|(?:can|could|will|would) you)\\s+)*';
   const day = dayIn(raw, now);
   const notToday = /^no\b/.test(t) && !/\b(?:join|skip)\b/.test(t) && !/\d/.test(t) && (known || /\b(?:meetings?|calls?)\b/.test(t));
   if (new RegExp(`${lead}(?:skip|don'?t join|do not join|mat join|no need to join|cancel(?! it$))\\b`).test(t) || /\bskip (?:kar|kr)\w*\b|\bmat (?:aana|ana|jaana|jana|join)\b/.test(t) || notToday) {
@@ -202,7 +205,7 @@ export function understand(text, now = Date.now(), names = []) {
     if (/\bjoin\b/.test(t.replace(/\b(?:don'?t|do not|mat|no need to) join\b/g, ' '))) return { do: 'onething' };
     const several = daysNamed(raw) > 1 || new Set([...` ${t} `.matchAll(/ (sun|mon|tues?|wed|thu(?:rs)?|fri|sat)(?:day|nesday|urday)?s?(?= )/g)].map((x) => x[1])).size > 1 || /\b(?:till|until|through|tak|week|month|every|always)\b/.test(t);
     const left = bare(raw).replace(/\b(?:skip|cancel|don'?t|do|not|no|need|join|mat|aana|ana|jaana|jana|krna|karna|'?s|it|that|one|all|meetings?|calls?)\b/gi, ' ').replace(/\s+/g, ' ').trim();
-    return { do: 'skip', name: known || left, unsure: !!known && !!left, it: !known && !left && !day && /\b(?:it|that|this|that one|this one)\b/.test(t), on: (day && day.d ? day.d : midnight(now)).getTime(), ask: several ? 'I skip one day at a time. For example “skip tomorrow”.' : day && day.ask };
+    return { do: 'skip', name: known || left, day: !!day, unsure: !!known && !!left, it: !known && !left && !day && /\b(?:it|that|this|that one|this one)\b/.test(t), on: (day && day.d ? day.d : midnight(now)).getTime(), ask: several ? 'I skip one day at a time. For example “skip tomorrow”.' : day && day.ask };
   }
   // A saved name with a time, and nothing else, is a booking too.
   const timed = known && !JOIN.test(t) && !asks && !neg && !/\b(?:will|would|can|could|should|you|us|is|are|was|call|calls|with|for|and|to|if|when|after)\b/.test(t) && !bare(raw) ? when(raw, now) : null;

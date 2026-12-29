@@ -162,7 +162,7 @@ test('nothing that looks like a key is said, and the chat gets the place, not th
   const site = { files: new Map([['src/a.js', { name: 'src/a.js', lines: ['const FEE = secretPlan(8);'], test: false }]]), routes: [], all: new Set() };
   const d = call({ open: true, site, view: { ...VIEW, kind: 'clash_code', file: 'src/a.js', line_text: 'const FEE = secretPlan(8);' } }); await d.talkAbout(); await d.say('Asha Rao', 'Claude, go ahead.', 700); await d.speaks(); assert.match(d.did('chat')[0].text, /^src\/a\.js, line 1$/);
 });
-// 251 sentences, each with what it should do with its hand up and with its hand down:
+// 252 sentences, each with what it should do with its hand up and with its hand down:
 // g and q speak, a either of them, w wait, n nothing. Played word by word, as captions grow.
 const plays = async (text, hand, name = 'Nova', people = ['Asha Rao', 'Ravi', 'Meera Iyer', 'Nikhil']) => {
   let now = 1.7e12; let got = 0;
@@ -175,7 +175,7 @@ const plays = async (text, hand, name = 'Nova', people = ['Asha Rao', 'Ravi', 'M
   for (let t = 0; t < 3000; t += 50) { now += 50; await seat.tick(); }
   return got > 0;
 };
-test('251 sentences heard word by word: it hardly ever speaks unasked, and rarely misses an invitation', async (t) => {
+test('252 sentences heard word by word: it hardly ever speaks unasked, and rarely misses an invitation', async (t) => {
   const { readFileSync } = await import('node:fs');
   const n = { quiet: 0, spoke: 0, asked: 0, missed: 0 };
   for (const l of readFileSync(new URL('./said-to-nova.txt', import.meta.url), 'utf8').split('\n').filter(Boolean)) {

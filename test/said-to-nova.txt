@@ -249,3 +249,4 @@ Nova, stop.|w|w
 Nova stop talking please.|w|w
 Quiet please Nova.|w|w
 Nova, shut up.|w|w
+Nova, and what about the footer, is that shared too?|q|q

@@ -102,3 +102,11 @@ test('a correction changes only what it names', () => {
   assert.deepEqual(corrected('no, 6 pm', now, weekly), { time: '18:00', days: [5] });
   for (const s of ['no', 'no thanks', 'what time?', '6 pm is too late', 'skip it', 'ok']) assert.equal(corrected(s, now, once), null, s);
 });
+test('“tomorrow’s standup” is tomorrow’s, and a pasted invitation keeps only its name', () => {
+  for (const s of ['skip tomorrow’s standup', "cancel tomorrow's standup", 'can you skip tomorrow’s standup']) { const u = U(s); assert.equal(u.do, 'skip', s); assert.equal(u.name, 'Daily standup', s); assert.equal(u.on, on(29, 0), s); }
+  assert.equal(U('join friday’s design review at 4 pm').when.t, on(32, 16)); assert.equal(U('join planning day after at 5 pm').when.t, on(30, 17));
+  const a = U('Hiring sync https://meet.google.com/qwe-rtyu-iop?authuser=0 at 6 pm'); assert.equal(a.name, 'Hiring sync'); assert.equal(a.when.t, on(28, 18));
+  const b = U('Hiring sync\nThursday, 31 December · 6:00 – 6:30pm\nGoogle Meet joining info\nVideo call link: https://meet.google.com/qwe-rtyu-iop\nOr dial: (US) +1 201-555-0123 PIN: 123 456 789#'); assert.equal(b.name, 'Hiring sync'); assert.equal(b.when.t, on(31, 18));
+  const c = U('To join the video meeting, click this link: https://meet.google.com/qwe-rtyu-iop'); assert.deepEqual([c.name, c.now], ['', false]);
+  assert.deepEqual([U('sab theek hai, merge kar do').do, U('sab theek hai, merge kar do').name], ['merge', '']);
+});
