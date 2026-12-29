@@ -197,7 +197,7 @@ function openRow(m, i) {
     (m.sorted.alone ? [] : i.holds.slice(0, 1)).map((x) => [soft(x.why), x.quote && quote(x)]),
     i.suggest && soft(`Suggested: ${i.suggest}.${i.suggestWhy ? ' ' + i.suggestWhy : ''}`),
     el('div', { className: 'opts' }, options.map((o) => button(o, answer(m, i, isNo(o) ? { do: 'skip' } : give(o)), { 'aria-pressed': String(!!a && i.given === o) })), !options.length && !isWhere && i.change && (i.ask ? button('Allow it', answer(m, i, { do: 'build', anyway: true })) : button(i.kind === 'question' ? 'Build it' : 'Try again', answer(m, i, i.kind === 'question' ? { do: 'build', text: '' } : { do: 'build', again: Date.now() }))), !options.some(isNo) && button('Leave it out', answer(m, i, { do: 'skip' })), i.kind !== 'twice' && !own && button('Something else', () => { opened.add('own' + i.id); box.classList.remove('hide'); field.focus(); })),
-    box,
+    i.kind !== 'twice' && box,
     i.will && soft(`${a && a.anyway && i.ask ? 'You allowed it. It’s built' : 'Your answer is used'} when you press the button below.`),
     i.kind === 'broke' && i.tail && more('tail' + i.id, 'What failed', () => el('div', { className: 'code' }, el('code', { textContent: i.tail.slice(-1500), style: 'white-space:pre-wrap' }))),
     i.lines && more('code' + i.id, 'The code', () => allLines(i.lines)),

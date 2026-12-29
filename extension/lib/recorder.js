@@ -38,6 +38,7 @@
       this.known = new Set();
       this.lastTold = 0;
       this.count = null; // how many Meet says are here
+      this.seenAt = new Map(); // when a new name came into the picture
       this.came = 0; // how many joined since everybody was told
       this.last = '';
       this.message = '';
@@ -122,7 +123,7 @@
     }
 
     // In the call, but not told yet. Nothing they say or write is kept.
-    untold(rows) { if (!this.told || this.told.how !== 'chat') return new Set(); const out = new Set(); if (!this.joined()) return out; let here; for (const r of rows) { if (!r.speaker || r.speaker === 'You' || r.speaker === this.selfName || this.known.has(r.speaker)) continue; here = here || this.here(); if (here.has(r.speaker)) out.add(r.speaker); } if (out.size) this.waits = true; return out; }
+    untold(rows) { if (!this.told || this.told.how !== 'chat') return new Set(); const out = new Set(); if (!this.joined()) return out; const counted = this.count !== null; let here; for (const r of rows) { if (!r.speaker || r.speaker === 'You' || r.speaker === this.selfName || this.known.has(r.speaker)) continue; here = here || this.here(); if (counted || here.has(r.speaker)) out.add(r.speaker); } if (out.size) this.waits = true; return out; }
 
     who(name) { return name === 'You' && this.selfName ? this.selfName : name; }
 
@@ -225,8 +226,11 @@
       if (this.state !== 'on' || this.telling) return;
       const here = this.here();
       const fresh = [...here].filter((p) => !this.known.has(p));
-      if (fresh.length && !this.joined()) { fresh.forEach((p) => this.known.add(p)); return; }
-      if (!fresh.length || this.now() - this.lastTold < (this.failed ? 10000 : this.waits ? SOON_GAP : LATE_GAP)) return;
+      // Meet's number may come a moment after the picture. In a big call it's all there is.
+      const joined = this.joined();
+      const seen = this.seenAt; this.seenAt = new Map(fresh.map((p) => [p, seen.get(p) || this.now()]));
+      if (fresh.length && !joined) { for (const p of fresh) if (this.now() - this.seenAt.get(p) > 10000) this.known.add(p); return; }
+      if (!(fresh.length || (joined && this.count !== null)) || this.now() - this.lastTold < (this.failed ? 10000 : this.waits ? SOON_GAP : LATE_GAP)) return;
       this.lastTold = this.now();
       this.waits = false;
       const came = this.came;

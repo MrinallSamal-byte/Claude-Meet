@@ -131,7 +131,7 @@ export class Hub {
       for (const w of words || []) { if (typeof w.text !== 'string') continue; if (w.chat) b.typed({ speaker: String(w.speaker), text: w.text }); else b.words({ key: String(w.key), speaker: String(w.speaker || ''), text: w.text, from: Number(w.from) || 0, had: Number(w.had) || 0 }); }
       if (spoke) b.spoke(spoke);
       if (raiseFailed) b.raiseFailed();
-      if (state) { if (Array.isArray(state.people)) b.setPeople(state.people.map(String)); b.hand(!!state.hand); }
+      if (state) { if (Array.isArray(state.people)) b.setPeople(state.people.map(String), Number.isInteger(state.total) ? state.total : null); b.hand(!!state.hand); }
     }
     if (status) this.status(s, String(status), name || detail);
     return {};
@@ -220,13 +220,14 @@ export class Hub {
     if (last) { if (last.ask) return this.tell(last.ask); if (last.gone) return this.tell('That time has passed already.'); this.pending = null; p.undo(true); const j = joins().find((x) => x.id === p.booked.id); if (j) return this.book(j, last, now); }
     // "Don't join", "forget it", "not today" right after a booking is about that one alone.
     if (p && p.booked && p.n === this.lines) {
-      const no = /^\W*(?:(?:no|ok|okay|sorry|actually|please|pls)\W+)*(?:forget (?:it|that|about it)|not today|no need|not needed|drop it|never ?mind|remove (?:it|that)|delete (?:it|that)|don['’]?t(?: (?:join|come|go|do))?(?: (?:it|that|there|today))?|mat (?:jao|jana|aana|ana|karo)|rehne do|chhodo)\W*$/i.test(text) || (u.do === 'skip' && !u.name && !u.link && !u.ask && !u.day && !(u.it && p.booked.when.time));
+      const no = /^\W*(?:(?:no|ok|okay|sorry|actually|please|pls)\W+)*(?:forget (?:it|that|about it)|not (?:today|tomorrow|now)|nvm|no need|not needed|drop it|never ?mind|remove (?:it|that)|delete (?:it|that)|don['’]?t(?: (?:join|come|go|do))?(?: (?:it|that|there|today))?|mat (?:jao|jana|aana|ana|karo)|rehne do|chhodo)\W*$/i.test(text) || (u.do === 'skip' && !u.name && !u.link && !u.ask && !u.day && !(u.it && p.booked.when.time));
       const same = u.do === 'skip' && u.day && !u.name && !u.link && !u.ask && p.booked.when.t && dayOf(u.on) === dayOf(p.booked.when.t);
       const j = (no || same) && joins().find((x) => x.id === p.booked.id);
       if (j) u = p.booked.when.t ? { do: 'skip', name: j.name, on: p.booked.when.t } : { do: 'no' };
     }
     // "Which one?" may be answered with a name.
     if (p && p.list && !['pick', 'yes', 'no'].includes(u.do)) { const w = plain(text).split(/[^\p{L}\p{M}\p{N}]+/u).filter((x) => x && !/^(?:the|one|please|pls|join|merge|undo|it)$/.test(x)); const hit = w.length ? p.list.filter((x) => { const l = plain(p.label(x)).split(/[^\p{L}\p{M}\p{N}]+/u); return w.every((y) => l.includes(y)); }) : []; if (hit.length === 1) { this.pending = null; return p.pick(hit[0]); } }
+    if (p && p.undo && p.n === this.lines && !p.booked && /^\W*(?:(?:no|ok|okay|sorry|actually|please|wait)\W+)*join (?:it |that |them )?(?:after all|anyway|then)?\W*$/i.test(text)) u = { do: 'no' };
     if (u.do === 'undo') u = p && p.undo ? { do: 'no' } : u;
     // An answer to its own question: "When should I join?", "at 5 PM".
     if (p && p.more && ['unknown', 'half', 'pick'].includes(u.do)) { text = `${p.more} ${u.do === 'pick' ? 'at ' + text : text}`; u = understand(text, sent || now, names); }

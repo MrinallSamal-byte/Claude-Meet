@@ -123,7 +123,7 @@ export async function serve({ port = 0, demo = null, hub: set = {} } = {}) {
       free(id);
       const m = get(id);
       const all = m.answers;
-      if (!answer) delete all[item];
+      if (!answer) { const w = all[item]; if (w && w.do === 'skip' && w.was) all[item] = w.was; else delete all[item]; }
       else if (['build', 'skip'].includes(answer.do)) {
         const was = all[item] || {};
         const row = answer.reply !== undefined && review(m).open.find((x) => x.id === item);
@@ -133,7 +133,7 @@ export async function serve({ port = 0, demo = null, hub: set = {} } = {}) {
         const again = row && !row.will && got.do !== 'skip' && (got.side ? (was.more || []).some((x) => x.question === got.side.question && x.text === got.side.text) : row.kind === 'where' && got.where === was.where);
         const n = (was.n || 0) + (again ? 1 : 0);
         const asked = got.asked || (got.text === undefined || got.text === was.text ? was.asked : undefined); const whereAsked = got.whereAsked || (got.where === undefined ? was.whereAsked : undefined);
-        all[String(item).slice(0, 8)] = got.do === 'skip' ? { do: 'skip' } : { do: 'build', text: String(got.text ?? was.text ?? '').slice(0, 1500), where: String(got.where ?? was.where ?? '').slice(0, 600), ...(asked ? { asked } : {}), ...(whereAsked ? { whereAsked } : {}), ...(more && more.length ? { more } : {}), ...(n ? { n } : {}), ...(got.anyway || (was.anyway && !got.side && got.text === undefined && got.where === undefined) ? { anyway: true } : {}), ...(got.twice || was.twice ? { twice: true } : {}), ...(got.again || was.again ? { again: Number(got.again || was.again) } : {}) };
+        all[String(item).slice(0, 8)] = got.do === 'skip' ? { do: 'skip', ...(was.do === 'build' ? { was } : was.was ? { was: was.was } : {}) } : { do: 'build', text: String(got.text ?? was.text ?? '').slice(0, 1500), where: String(got.where ?? was.where ?? '').slice(0, 600), ...(asked ? { asked } : {}), ...(whereAsked ? { whereAsked } : {}), ...(more && more.length ? { more } : {}), ...(n ? { n } : {}), ...(got.anyway || (was.anyway && !got.side && got.text === undefined && got.where === undefined) ? { anyway: true } : {}), ...(got.twice || was.twice ? { twice: true } : {}), ...(got.again || was.again ? { again: Number(got.again || was.again) } : {}) };
         // Their own name for a place is kept for later meetings, not a "no" or a picked answer.
         const named = got.do === 'build' && (got.named || (!row && answer.where && readReply(answer.where).kind === 'text' && String(answer.where)));
         const it = named && m.sorted && m.sorted.items.find((x) => x.id === item); const root = (m.places && m.places.root) || (m.run && m.run.root); const words = it && it.place && (it.place.words || it.place.page);
@@ -164,7 +164,7 @@ export async function serve({ port = 0, demo = null, hub: set = {} } = {}) {
     },
     build: ({ id, folder }) => { const m = get(id); start(m, 'build', async (o) => { await W.build(m, folder, o); await W.audit(m, o); await W.pictures(m, o); }); return {}; },
     adopt: ({ id }) => { const m = get(id); start(m, 'audit', async (o) => { await W.adopt(m, o); await W.pictures(m, o); }); return {}; },
-    rebuild: ({ id }) => { const m = get(id); start(m, 'build', async (o) => { await W.build(m, path.join(m.run.root, m.run.sub || ''), { ...o, fresh: await latest(m, o) }); await W.audit(m, o); await W.pictures(m, o); }); return {}; },
+    rebuild: ({ id }) => { const m = get(id); m.answers = Object.fromEntries(Object.entries(m.answers).map(([k, { anyway, ...a }]) => [k, a])); start(m, 'build', async (o) => { await W.build(m, path.join(m.run.root, m.run.sub || ''), { ...o, fresh: await latest(m, o) }); await W.audit(m, o); await W.pictures(m, o); }); return {}; },
     audit: ({ id }) => { const m = get(id); start(m, 'audit', (o) => W.audit(m, o)); return {}; },
     stop: () => { if (job && !job.done) job.abort.abort(); return {}; },
     remove: ({ id }) => {

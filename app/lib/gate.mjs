@@ -332,8 +332,8 @@ export function applyAnswers(items, answers = {}) {
       const asked = a.asked || (item.question && a.text ? { question: item.question, options: inOrder(item.options, item.suggest) } : undefined);
       let text = t(a.text, 1500);
       const said = text; // word for word, also when it adds nothing to the task
-      const r = readReply(text, { options: item.options, suggest: item.suggest, none: item.none });
-      const w = a.where ? readReply(a.where) : null;
+      const r = readReply(text, { options: item.options, suggest: item.suggest, none: item.none, question: item.question });
+      const w = a.where && !(a.whereAsked && (a.whereAsked.options || []).includes(a.where)) ? readReply(a.where) : null;
       // "No" to a side question, such as "the tab title too?", is an answer and not a refusal.
       if (!a.anyway && !a.twice && (r.kind === 'no' || (w && w.kind === 'no'))) return out;
       if (r.kind === 'option') text = r.text;

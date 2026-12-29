@@ -108,7 +108,7 @@
         if (n > 1) { alone = 0; company = true; } else if (!alone) alone = t;
         if (plan.join && told > 0 && alone && t - alone > (company ? LIMIT.alone : LIMIT.first)) { alone = 0; return leave(true, company ? 'empty' : 'never-came'); }
         const up = page.handUp();
-        if (up !== null) send({ state: { hand: up, people: page.names() } });
+        if (up !== null) send({ state: { hand: up, people: page.names(), total: page.total ? page.total() : null } });
         // “Pause notes” is typed in the chat, so the chat stays open.
         if (told > 0 && recorder.state === 'on' && !recorder.seen.chat && t - Math.max(told, opened) > 6000) { opened = t; page.openChat(); }
         // A host who mutes it wants it quiet.

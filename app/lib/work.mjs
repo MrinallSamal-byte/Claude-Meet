@@ -252,7 +252,10 @@ export function judge(site, item, guess, said) {
   out.elsewhere = guess.list.filter((c) => c.why.some((w) => /^shows/.test(w)) && !out.places.some((p) => p.file === c.file && Math.abs(p.line - c.line) < 6)).slice(0, 5).map((c) => ({ file: c.file, line: c.line, text: c.text, shows_on: c.shows_on }));
   // A picked place, or the same answer given twice, settles it. Words the finder still can't place don't.
   const placed = item.whereAnswer && (item.n || !item.whereAsked || (item.whereAsked.options || []).includes(item.whereAnswer));
-  if ((placed || (told(item) && out.about === 'how')) && out.places.length) { out.question = ''; out.options = []; out.suggest = ''; }
+  // An answer counts for the question it was given to, also when that is worded anew, not for another.
+  const words = new Set(roots(out.question)); const near = (q) => { const r = roots(q); return r.length && r.filter((x) => words.has(x)).length / Math.min(r.length, words.size || 1) >= 0.6; };
+  const settled = out.about === 'how' && (item.n || answersOf(item).some((x) => !x.question || near(x.question)));
+  if ((placed || settled) && out.places.length) { out.question = ''; out.options = []; out.suggest = ''; }
   return out;
 }
 
@@ -339,12 +342,12 @@ export async function build(m, projectDir, { say = nothing, signal, use, wish = 
       const done = run.items[item.id];
       if (done && done.state !== 'waiting') continue;
       run.items[item.id] = { state: 'waiting' };
-      if (item.where && item.where.question) { run.items[item.id] = { state: 'question', place: item.where.about !== 'how', how: item.where.about === 'how', question: item.where.question, options: item.where.options, suggest: item.where.suggest, suggestWhy: item.where.suggestWhy, answer: told(item), whereAnswer: item.whereAnswer }; save(); continue; }
+      if (item.where && item.where.question) { run.items[item.id] = { state: 'question', place: item.where.about !== 'how', how: item.where.about === 'how', question: item.where.question, options: item.where.options, suggest: item.where.suggest, suggestWhy: item.where.suggestWhy, answer: told(item), whereAnswer: item.whereAnswer, again: item.again }; save(); continue; }
       // What builds on something still open waits with it, untouched.
       const on = ((item.where && item.where.after) || []).filter((id) => open.has(id) || (agreed.has(id) && run.items[id] && !['done', 'already', 'merged', 'waiting', 'undone'].includes(run.items[id].state)));
-      if (on.length) { run.items[item.id] = { state: 'held-up', on, answer: told(item), whereAnswer: item.whereAnswer }; save(); continue; }
-      if (item.where && item.where.already) { const a = item.where.already; run.items[item.id] = { state: 'already', summary: `It’s already in the code: ${a.file}, line ${a.line}.`, answer: told(item), whereAnswer: item.whereAnswer }; save(); continue; }
-      if (item.where && item.where.twin && !item.twice) { const t = item.where.twin; run.items[item.id] = { state: 'question', twice: true, question: `A change like this is already on your branch ${t.branch}${t.file ? ` (${t.file})` : `: “${t.commit}”`}. Build it here too?`, options: ['Build it here too'], answer: told(item), whereAnswer: item.whereAnswer }; save(); continue; }
+      if (on.length) { run.items[item.id] = { state: 'held-up', on, answer: told(item), whereAnswer: item.whereAnswer, again: item.again }; save(); continue; }
+      if (item.where && item.where.already) { const a = item.where.already; run.items[item.id] = { state: 'already', summary: `It’s already in the code: ${a.file}, line ${a.line}.`, answer: told(item), whereAnswer: item.whereAnswer, again: item.again }; save(); continue; }
+      if (item.where && item.where.twin && !item.twice) { const t = item.where.twin; run.items[item.id] = { state: 'question', twice: true, question: `A change like this is already on your branch ${t.branch}${t.file ? ` (${t.file})` : `: “${t.commit}”`}. Build it here too?`, options: ['Build it here too'], answer: told(item), whereAnswer: item.whereAnswer, again: item.again }; save(); continue; }
       say(`Change ${n + 1} of ${items.length}: ${item.title}`);
       run.items[item.id] = { ...(await one(m, item, project, run, at, m.pictures(pics, item.screens), use.build, { say, signal, wish })), answer: told(item), whereAnswer: item.whereAnswer, again: item.again };
       if (item.wishes && run.items[item.id].state === 'done') run.items[item.id].adjusts = item.wishes;
@@ -569,7 +572,7 @@ export async function adjust(m, id, text, { say = nothing, signal, use, wish = s
       const base = plan(m).find((i) => i.id === id);
       if (!it || it.state !== 'done' || !base) throw new EngineError('order', 'This change isn’t on the branch.');
       const project = { ...(await inspect(run.root)), checks: run.checks };
-      const item = { ...base, adjust: want, where: m.places && m.places.items[id] };
+      const item = { ...base, adjust: want, wishes: it.adjusts, where: m.places && m.places.items[id] };
       say(`Adjusting: ${base.title}`);
       const r = await one(m, item, project, run, at, m.pictures(pics, base.screens), use.build, { say, signal, wish });
       if (r.state !== 'done') throw new EngineError('adjust', r.state === 'broke' ? `That broke ${r.failed.join(' and ')}, so the change stays as it was.` : r.state === 'held' ? `That was held back, so the change stays as it was. ${r.why.join(' ')}` : r.state === 'already' ? 'It already is like that.' : r.question);
@@ -618,7 +621,7 @@ export async function audit(m, { say = nothing, signal, use, wish = settings(), 
   if (!run || run.state !== 'built') throw new EngineError('order', 'Build the changes first.');
   use = use || (await engines(wish)).use;
   const places = m.places;
-  const all = plan(m).map((i) => ({ ...i, where: places && places.items[i.id], adjusts: (run && run.items[i.id] && run.items[i.id].adjusts) || (answersOf(i).length ? answersOf(i).map(inWords) : undefined) }));
+  const all = plan(m).map((i) => ({ ...i, where: places && places.items[i.id], adjusts: [...answersOf(i).map(inWords), ...((run && run.items[i.id] && run.items[i.id].adjusts) || [])] })).map((i) => (i.adjusts.length ? i : { ...i, adjusts: undefined }));
   const built = all.filter((i) => run.items[i.id] && run.items[i.id].state === 'done');
   const left = all.filter((i) => ['deferred', 'rejected', 'brainstorm', 'conflict', 'skipped'].includes(i.status) || (i.status === 'finalized' && run.items[i.id] && !['done', 'already', 'merged'].includes(run.items[i.id].state)));
   const root = run.root;

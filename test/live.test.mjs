@@ -264,3 +264,13 @@ test('"when Ravi is done" waits, and a "hold on" that is over doesn’t', async 
   for (const s of ['When Ravi is done, Nova, you can go ahead.', 'Once Ravi is finished, Nova can speak.', 'Nova, when I’m done you can go ahead.', 'As soon as I finish, Nova can go ahead.', 'Nova abhi mat bolo.', 'Claude or Nova, which one is cheaper?']) assert.equal(await plays(s, true), false, s);
   for (const s of ['Hold on. Nova, go ahead.', 'Sorry for the wait, Nova, go ahead.', 'Okay everybody quiet for a second. Nova, go ahead.', 'Nova, we have a minute, go ahead.', 'Now that Ravi is done, Nova, go ahead.', 'When you’re ready, Nova, go ahead.', 'I’d like to hear what Nova thinks.', 'Right, over to you then, Nova.', 'Nova, we’re all ears.']) assert.equal(await plays(s, true), true, s);
 });
+test('a big call: who only comes into the picture was here all along, and a real newcomer still counts', async () => {
+  const team = ['Asha Rao', 'Ravi', 'Meera', 'Omar', 'Lena', 'Tara', 'Sam', 'Priya'];
+  const c = call({ open: true, known: team }); c.seat.setPeople(team.slice(0, 3), 9); await c.wait(61000); await c.talkAbout(); assert.equal(c.did('raise').length, 1);
+  c.seat.setPeople(['Asha Rao', 'Priya', 'Sam'], 9); await c.wait(500); assert.equal(c.did('lower').length, 0, 'the hand stays up');
+  await c.say('Priya', 'Claude, what did we say about the delivery?', 1500); assert.match(c.talk.asked.at(-1), /eight kilometres/); await c.speaks();
+  // Now the number goes up: somebody came, though there is no picture of them.
+  c.seat.setPeople(['Asha Rao', 'Priya', 'Sam'], 10); await c.wait(500); assert.equal(c.did('lower').length, 1);
+  const d = call({ open: false }); d.seat.setPeople(team.slice(0, 3), 5); await d.say('Asha Rao', 'The release slips to March.'); await d.wait(90000);
+  d.seat.setPeople(['Asha Rao', 'Mr Kapoor'], 5); await d.wait(1000); d.seat.setPeople(['Asha Rao', 'Mr Kapoor'], 6); await d.say('Ravi', 'Claude, what is open?', 1500); assert.doesNotMatch(d.talk.asked.at(-1), /slips to March/, 'the picture came just before the number');
+});

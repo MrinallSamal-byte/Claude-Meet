@@ -56,6 +56,7 @@ export class Seat {
     this.count = { thinks: 0, hands: 0, answers: 0 };
     this.lastWord = 0; this.lastThink = 0; this.lastHand = -1e12; this.thoughtTo = 0;
     this.pending = null; this.saying = null; this.due = null; this.thinking = false; this.n = 0;
+    this.total = null; this.fell = -1e12; this.rose = 0; this.joining = 0; this.shown = new Map();
     this.note = ''; this.talkFrom = Infinity; this.left = new Map(); this.strangers = new Set();
     this.over = false;
   }
@@ -123,14 +124,24 @@ export class Seat {
     this.due = { bare, parts: parts.length, kind: hit[0], text: hit[1], line: l, by: l.speaker, t: this.due && this.due.line === l && this.due.kind === hit[0] && hit[0] === 'go' ? this.due.t : now, at: now + (hit[0] === 'go' ? (ends ? (bare ? 450 : 250) : bare ? 950 : 400) : ends ? 500 : 900), heard: now };
   }
 
-  setPeople(names) {
+  // total: how many Meet says are here. In a big call only some have a picture, and which ones
+  // changes all the time, so with that number a new name alone isn't somebody who just came.
+  setPeople(names, total = null) {
     // Whoever left and comes back missed what was said meanwhile.
     // A picture that is off the page for a moment, or somebody still talking, hasn't left.
     const now = this.now();
     for (const n of this.people) if (!names.includes(n) && !this.left.has(n)) this.left.set(n, now);
     for (const n of names) { const at = this.left.get(n); this.left.delete(n); if (at && now - at >= 60000) this.came.delete(n); }
+    let rise = 0;
+    if (total !== null) {
+      if (this.total !== null && total > this.total) { rise = total - this.total; if (now - this.fell < 60000) rise = Math.max(0, rise - 1); }
+      if (this.total !== null && total < this.total) this.fell = now;
+      this.total = total;
+      if (rise) { this.rose = now - this.t0; this.joining += rise; for (const [n, at] of this.shown) if (this.joining && now - at < 10000) { this.came.delete(n); } }
+    }
     this.people = names;
     this.arrive(names);
+    if (rise && this.rose >= 60000) { if (this.pending) this.give('somebody new joined'); if (this.talkFrom < this.rose) this.anew(); }
     const t = sameSounding(this.name, names);
     if (t && !this.twin) this.note = `${t} has almost the same name, so I only react to “AI, go ahead”.`;
     this.twin = t;
@@ -140,11 +151,13 @@ export class Seat {
   arrive(names) {
     const t = this.now() - this.t0;
     if (this.known) for (const n of names) if (n && n !== 'Unknown speaker' && n !== this.name && !this.known.has(n) && !/\(\s*AI\s*\)/i.test(n)) this.strangers.add(n);
+    // Somebody who only comes into the picture was here all along.
+    const here = (n) => this.total !== null && !this.joining && !this.came.has(n);
     // A team's first call has no list yet. Whoever comes ten minutes in is asked about later.
-    if (this.open && !this.known && t >= 600000) for (const n of names) if (n && !this.came.has(n) && n !== 'Unknown speaker' && n !== this.name && !/\(\s*AI\s*\)/i.test(n)) { this.known = new Set(this.came.keys()); this.strangers.add(n); }
+    if (this.open && !this.known && t >= 600000 && (this.total === null || this.joining)) for (const n of names) if (n && !this.came.has(n) && n !== 'Unknown speaker' && n !== this.name && !/\(\s*AI\s*\)/i.test(n)) { this.known = new Set(this.came.keys()); this.strangers.add(n); }
     const people = names.filter((n) => n && n !== 'Unknown speaker' && n !== this.name && !/\(\s*AI\s*\)/i.test(n));
     let late = false;
-    for (const n of people) if (!this.came.has(n)) { this.came.set(n, t); if (t >= 60000) late = true; }
+    for (const n of people) if (!this.came.has(n)) { this.shown.set(n, this.now()); if (here(n)) { this.came.set(n, 0); continue; } if (this.total !== null) this.joining--; this.came.set(n, t); if (t >= 60000) late = true; }
     // Somebody this team's calls never had before: no code and no older decisions from now on.
     const fresh = this.open && this.known && people.find((n) => !this.known.has(n));
     if (fresh) {
@@ -171,7 +184,7 @@ export class Seat {
   recent(n = 40) { return this.lines.slice(-n); }
   // When the last person came. What it says aloud reaches everybody, so its own view rests
   // only on what everybody heard.
-  newest() { const t = Math.max(0, ...this.came.values()); return t < 60000 ? 0 : t; }
+  newest() { const t = Math.max(0, this.rose, ...this.came.values()); return t < 60000 ? 0 : t; }
   tl(lines = this.lines) { const at = lines.filter((l) => !l.echo); return { lines: at, byId: Object.fromEntries(at.map((l) => [l.id, l])), ai: [this.name] }; }
 
   async tick() {

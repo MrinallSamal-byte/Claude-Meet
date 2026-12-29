@@ -21,7 +21,7 @@ export const inOrder = (options, suggest) => [...(options || [])].sort((x, y) =>
 
 // kind: 'option' (text is that option), 'no' (hard: leave it out whatever was asked),
 // 'yes', 'text' (words for the builder), 'open' (they'll find out first) or 'unclear'.
-export function readReply(raw, { options = [], suggest = '', none = '' } = {}) {
+export function readReply(raw, { options = [], suggest = '', none = '', question = '' } = {}) {
   const text = String(raw || '').replace(/[’‘]/g, "'").trim();
   const flat = (v) => plain(String(v).replace(/[’‘']/g, ''));
   const list = inOrder(options, suggest);
@@ -33,6 +33,12 @@ export function readReply(raw, { options = [], suggest = '', none = '' } = {}) {
   const same = list.filter((o) => flat(o) === p);
   if (same.length) return pick(same[0]);
   if (OPEN.test(p.replace(/[.,!]/g, ' ').replace(/\s+/g, ' ').trim())) return { kind: 'open', text };
+  // "Remove it" answers "remove or keep?". Only without such a question does it mean: leave it out.
+  if (/^(?:(?:yes|ok|okay|please|just) )*(?:remove|delete|hide|drop)(?: (?:it|that|this|them))?$/.test(p.replace(/[.,!]/g, ''))) {
+    const own = list.filter((o) => /^(?:yes,? )?(?:remove|delete|hide|drop|take)\b/i.test(o));
+    if (own.length) return own.length === 1 ? pick(own[0]) : { kind: 'unclear', text };
+    if (/\b(?:remov|delet|hid|drop)\w*/i.test(question)) return { kind: 'text', text };
+  }
   const w = p.replace(/[.,!]/g, ' ').split(/\s+/).filter(Boolean);
   const holds = (o, v) => new RegExp(`(?<![\\p{L}\\p{N}.])${v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu').test(o);
   // "2": the one that says 2, or else the second one.

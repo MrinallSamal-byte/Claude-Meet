@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { go, meet, pack, proj, root, sh, state, swap, W, review } from './kit.mjs';
+import { go, meet, pack, proj, root, sh, state, swap, use, W, review } from './kit.mjs';
 import { readReply } from '../app/lib/reply.mjs';
 
 process.env.MEET_TEAMMATE_DOWNLOADS = path.join(root, 'down'); fs.mkdirSync(process.env.MEET_TEAMMATE_DOWNLOADS, { recursive: true });
@@ -41,4 +41,26 @@ test('“I’ll ask Priya” is no answer yet, and a place nobody understands is
   await go(m, d); await assert.rejects(say(m, 'I’ll ask Priya'), /stays open/); assert.equal(m.answers.D1, undefined);
   await say(m, 'Tara knows'); await go(m, d); assert.equal(state(m).D1, 'question'); assert.equal(row(m).given, 'Tara knows');
   await say(m, 'The cart'); await go(m, d); assert.equal(state(m).D1, 'done');
+});
+test('an earlier answer doesn’t settle another question about the same change', async () => {
+  const d = proj({ 'plans.html': '<p>Price soon</p>\n' }); const how = (i, o) => ({ ...o, sure: false, about: 'how', question: 'Should the price include tax?', options: ['With tax', 'Without tax'], suggest: '' });
+  const m = change(meet([{ title: 'Pass price', status: 'conflict', change: '35 or 29', values: ['35', '29'], places: [['plans.html', '<p>Price soon</p>']], locate: how, edit: (put) => put('plans.html', (x) => x.replace('Price soon', '29 a month')) }]), { question: '29 or 35 a month?', options: ['29 a month', '35 a month'] });
+  await say(m, '29 a month'); await go(m, d); assert.equal(state(m).D1, 'question'); assert.match(row(m).question, /tax/);
+  await say(m, 'With tax'); await go(m, d); assert.equal(state(m).D1, 'done');
+});
+test('“remove it” answers “remove or keep?”, and is a no elsewhere', () => {
+  const o = { options: ['Remove the phone number', 'Keep the phone number'] };
+  for (const w of ['remove', 'remove it', 'please remove it']) assert.equal(readReply(w, o).text, 'Remove the phone number', w);
+  assert.equal(readReply('remove it', { options: ['Blue', 'Green'] }).kind, 'no'); assert.equal(readReply('remove it', { question: 'Should the old banner be removed too?' }).kind, 'text');
+});
+test('left out and put back: the answers are still there', async () => {
+  const m = change(meet([{ title: 'Pass price', status: 'conflict', change: '35 or 29', values: ['35', '29'], places: [['a.html', 'x']], edit: () => {} }]), { question: '29 or 35 a month?', options: ['29 a month', '35 a month'] });
+  await say(m, '29 a month'); await api('answer', { id: m.id, item: 'D1', answer: { do: 'skip' } }); assert.equal(review(m).left[0].label, 'You left it out');
+  await api('answer', { id: m.id, item: 'D1', answer: null }); assert.equal(m.answers.D1.text, '29 a month'); await api('answer', { id: m.id, item: 'D1', answer: null }); assert.equal(m.answers.D1, undefined);
+});
+test('after an adjustment the reviewer still knows the answers, and a second adjustment knows the first', async () => {
+  const d = proj({ 'plans.html': '<p>Price soon</p>\n' }); const seen = [];
+  const m = change(meet([{ title: 'Pass price', status: 'conflict', change: '35 or 29', values: ['35', '29'], places: [['plans.html', '<p>Price soon</p>']], edit: (put) => put('plans.html', (x) => x.replace('Price soon', '29 a month')), adjust: (put, c, job) => { const t = task(job); seen.push(t); put('plans.html', (x) => x.replace(/<p>(.*)<\/p>/, `<p>$1, ${t.owner_wants_adjusted}</p>`)); } }]), { question: '29 or 35 a month?', options: ['29 a month', '35 a month'] });
+  await say(m, '29 a month'); await go(m, d); await W.adjust(m, 'D1', 'say 49', { use }); await W.adjust(m, 'D1', 'make it bold', { use });
+  assert.deepEqual(seen.at(-1).owner_adjusted_later, ['say 49']); assert.equal(seen.at(-1).answers_from_owner[0].answer, '29 a month');
 });
