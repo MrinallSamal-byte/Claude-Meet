@@ -44,6 +44,9 @@
     return { text: kept + ' ' + shown, offset: kept.length + 1 };
   }
 
+  // Drawn again and corrected at the same moment: most of it still begins the same way.
+  const alike = (a, b) => { let n = 0; while (n < a.length && a[n] === b[n]) n++; return n > 12 && n >= 0.6 * Math.min(a.length, b.length); };
+
   class CaptionTracker {
     // prefix keeps names unique when notes go on after a reload.
     constructor(prefix) {
@@ -61,6 +64,9 @@
       for (const [i, row] of rows.entries()) this.skipped.set(row.key, { near: [rows[i - 1], rows[i + 1]].map((x) => (x ? loose(x.text) : '')), text: squash(row.text), speaker: squash(row.speaker), at: now || 0 });
       if (rows.length) this.keys = new Set(rows.map((r) => r.key));
     }
+
+    // Somebody who hasn't been told yet: whatever they say until then stays out as well.
+    hold(row, all, now) { const i = all.indexOf(row); this.skipped.set(row.key, { near: [all[i - 1], all[i + 1]].map((x) => (x ? loose(x.text) : '')), text: squash(row.text), speaker: squash(row.speaker), at: now || 0 }); }
 
     unskipped(row, now, redraw, all) {
       const text = squash(row.text);
@@ -108,7 +114,7 @@
         if (!block) {
           // Same speaker with the same words, in a list that was just redrawn: not a new turn.
           const words = loose(text);
-          const same = (b) => { const w = loose(b.text.slice(b.offset)); return w === words || (w.length > 12 && words.startsWith(w)) || (words.length > 12 && w.startsWith(words)); };
+          const same = (b) => { const w = loose(b.text.slice(b.offset)); return w === words || (w.length > 12 && words.startsWith(w)) || (words.length > 12 && w.startsWith(words)) || (redraw && alike(w, words)); };
           block = this.recent.findLast(
             (b) => b.speaker === speaker && words.length > 0 && same(b) && ![...this.blocks].some(([k, x]) => x === b && live.has(k)) &&
               (redraw ? now - b.tEnd < 120000 : now - b.tEnd < (gone.has(b) ? (words.length > 12 ? 15000 : 1500) : 1500))

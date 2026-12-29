@@ -244,3 +244,23 @@ test('somebody comes while its hand is up: the point is kept for later, not said
   c.seat.setPeople(['Asha Rao', 'Ravi', 'Priya']); await c.say('Ravi', 'Claude, go ahead.', 1500);
   assert.doesNotMatch(spoken(c), /delivery fee/); assert.match(c.seat.unsaid[0].why, /somebody new/); assert.doesNotMatch(c.talk.asked.join(), /above eight/);
 });
+test('a customer comes after four minutes: nothing from before is said aloud, by its own view or on a colleague’s question', async () => {
+  for (const o of [{ open: false }, { open: true, known: ['Asha Rao', 'Ravi'] }]) {
+    const seen = []; const view = { raise: true, kind: 'missing', topic: 'release date', say: 'You said the release slips to March, so the customer page needs a date first.', sure: true, line: '', quote: 'the release slips to March', pending: 'none' };
+    const c = call({ ...o, view }); c.seat.think = async (p) => { seen.push(p); return c.late ? view : { raise: false }; };
+    c.seat.setPeople(['Asha Rao', 'Ravi']); await c.say('Asha Rao', 'Between us, the release slips to March, don’t tell them yet.'); await c.wait(230000);
+    c.late = true; c.seat.setPeople(['Asha Rao', 'Ravi', 'Mr Kapoor']);
+    for (const t of ['Hello, good to see you.', 'Let us start with the customer page.', 'The headline should be shorter.', 'And the button should be green.', 'Can the page show the prices too?', 'Good, prices on the page then.', 'We add the menu next.']) await c.say('Mr Kapoor', t, 9000);
+    await c.wait(60000); assert.ok(seen.length); assert.ok(!seen.some((p) => /slips to March/.test(p)));
+    await c.say('Ravi', 'Claude, what do we still need for the customer page?', 1500); assert.doesNotMatch(c.talk.asked.at(-1), /slips to March/); assert.match(c.talk.asked.at(-1), /not everybody was here yet/); await c.speaks();
+    await c.say('Ravi', 'Claude, go ahead.', 1500); assert.doesNotMatch(spoken(c) + JSON.stringify(c.did('chat')), /slips to March/);
+  }
+});
+test('a picture that’s gone for a moment isn’t somebody leaving', async () => {
+  const c = call({ open: true, known: ['Asha Rao', 'Ravi', 'Priya'] }); c.seat.setPeople(['Asha Rao', 'Ravi', 'Priya']); await c.wait(61000); await c.talkAbout(); assert.equal(c.did('raise').length, 1);
+  c.seat.setPeople(['Asha Rao', 'Priya']); await c.wait(3000); c.seat.setPeople(['Asha Rao', 'Ravi', 'Priya']); await c.wait(500); assert.equal(c.did('lower').length, 0); assert.ok(c.seat.pending);
+});
+test('"when Ravi is done" waits, and a "hold on" that is over doesn’t', async () => {
+  for (const s of ['When Ravi is done, Nova, you can go ahead.', 'Once Ravi is finished, Nova can speak.', 'Nova, when I’m done you can go ahead.', 'As soon as I finish, Nova can go ahead.', 'Nova abhi mat bolo.', 'Claude or Nova, which one is cheaper?']) assert.equal(await plays(s, true), false, s);
+  for (const s of ['Hold on. Nova, go ahead.', 'Sorry for the wait, Nova, go ahead.', 'Okay everybody quiet for a second. Nova, go ahead.', 'Nova, we have a minute, go ahead.', 'Now that Ravi is done, Nova, go ahead.', 'When you’re ready, Nova, go ahead.', 'I’d like to hear what Nova thinks.', 'Right, over to you then, Nova.', 'Nova, we’re all ears.']) assert.equal(await plays(s, true), true, s);
+});

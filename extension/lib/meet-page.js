@@ -284,6 +284,18 @@
 
   const people = () => new Set([...document.querySelectorAll('[data-participant-id]')].map((e) => e.getAttribute('data-participant-id')));
 
+  // How many are in the call, as Meet's own people button says it, or null. In a big call only
+  // some of them have a picture on the page, and which ones changes all the time.
+  function total() {
+    for (const b of document.querySelectorAll('[data-panel-id="1"], button[aria-label], [role="button"][aria-label]')) {
+      const label = b.getAttribute('aria-label') || '';
+      if (b.getAttribute('data-panel-id') !== '1' && !/^(?:people|show everyone|participants|लोग)(?![\p{L}\p{M}])/iu.test(label)) continue;
+      const n = /(?<![\d:])\d{1,3}(?![\d:])/.exec(label) || [b, b.parentElement].map((e) => (e ? leaves(e).map((x) => /^\s*\d{1,3}\s*$/.exec(x.textContent)).find(Boolean) : null)).find(Boolean);
+      if (n) return +n[0];
+    }
+    return null;
+  }
+
   function selfName() {
     const el = document.querySelector('[data-self-name]');
     return el ? squash(el.getAttribute('data-self-name')) : '';
@@ -383,5 +395,5 @@
     });
   }
 
-  MT.page = { inCall, meeting, captions, turnCaptionsOn, chat, openChat, sendChat, sharedScreen, presenting, people, selfName, names, liveDevices, handUp, hand, mic, micOn, lobby, ended, cancelAsk, leaveCall, point, _reset() { taughtCaptions = taughtScreen = null; } };
+  MT.page = { inCall, meeting, captions, turnCaptionsOn, chat, openChat, sendChat, sharedScreen, presenting, people, total, selfName, names, liveDevices, handUp, hand, mic, micOn, lobby, ended, cancelAsk, leaveCall, point, _reset() { taughtCaptions = taughtScreen = null; } };
 })(globalThis);

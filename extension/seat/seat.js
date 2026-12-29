@@ -63,9 +63,13 @@
       // What was said and typed during a pause stays out of here as well.
       if (held) { held = false; turns.skip(page.captions().rows, Date.now()); for (const m of page.chat(Date.now()).messages) chats.add(m.id); }
       const news = [];
-      for (const b of turns.update(page.captions().rows.filter((r) => !recorder.omit.has(r.speaker)), Date.now())) { const from = Math.max(0, b.text.length - 1500); news.push({ key: b.id, speaker: b.speaker === 'You' ? '' : b.speaker, text: b.text.slice(from), from, had: sent.get(b.id) || 0 }); sent.set(b.id, b.text.length); }
+      const rows = page.captions().rows; const typed = page.chat(Date.now()).messages;
+      // Nobody is listened to before they were told.
+      const untold = recorder.untold([...rows, ...typed]);
+      for (const r of rows) if (untold.has(r.speaker)) turns.hold(r, rows, Date.now());
+      for (const b of turns.update(rows.filter((r) => !recorder.omit.has(r.speaker) && !untold.has(r.speaker)), Date.now())) { const from = Math.max(0, b.text.length - 1500); news.push({ key: b.id, speaker: b.speaker === 'You' ? '' : b.speaker, text: b.text.slice(from), from, had: sent.get(b.id) || 0 }); sent.set(b.id, b.text.length); }
       if (sent.size > 400) for (const k of [...sent.keys()].slice(0, 200)) sent.delete(k);
-      for (const m of page.chat(Date.now()).messages) { if (chats.has(m.id)) continue; chats.add(m.id); if (m.printed && m.printed + 59999 < told) continue; if (told && m.speaker !== 'You' && !recorder.omit.has(m.speaker)) news.push({ chat: true, speaker: m.speaker, text: m.text.slice(0, 1500) }); }
+      for (const m of typed) { if (chats.has(m.id)) continue; chats.add(m.id); if (m.printed && m.printed + 59999 < told) continue; if (told && m.speaker !== 'You' && !recorder.omit.has(m.speaker) && !untold.has(m.speaker)) news.push({ chat: true, speaker: m.speaker, text: m.text.slice(0, 1500) }); }
       if (news.length) send({ words: news });
     }
 

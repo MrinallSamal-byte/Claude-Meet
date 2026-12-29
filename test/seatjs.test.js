@@ -9,7 +9,7 @@ const src = fs.readFileSync(path.join(__dirname, '../extension/seat/seat.js'), '
 
 function world({ answers = true, people = ['me', 'asha'] } = {}) {
   let now = 1e12; const timers = []; const out = []; const ports = []; const ev = {};
-  const w = { inCall: true, people, mic: false, out, ports, rec: { state: 'idle', omit: new Set(), seen: { chat: true }, start: async () => { w.rec.state = 'on'; }, finish: async () => { w.rec.state = 'idle'; out.push({ finished: true }); } } };
+  const w = { inCall: true, people, mic: false, out, ports, rec: { state: 'idle', omit: new Set(), untold: () => w.untold || new Set(), seen: { chat: true }, start: async () => { w.rec.state = 'on'; }, finish: async () => { w.rec.state = 'idle'; out.push({ finished: true }); } } };
   const page = { meeting: () => ({ code: 'abc-defg-hij' }), inCall: () => w.inCall, liveDevices: () => [], selfName: () => 'Nova (AI)', people: () => new Set(w.people), names: () => ['Asha'], handUp: () => false, hand: () => true, captions: () => ({ rows: w.rows || [] }), chat: () => ({ messages: w.msgs || [] }), turnCaptionsOn() {}, sendChat: async () => true, mic: async (on) => { w.mic = on; return true; }, micOn: () => w.mic, lobby: () => ({}), leaveCall() { w.inCall = false; out.push({ left: true }); }, cancelAsk() {} };
   const g = {
     MT: { page, captions: { CaptionTracker } }, CustomEvent: class { constructor(t, o) { this.type = t; this.detail = o.detail; } }, MutationObserver: class { observe() {} },
@@ -53,4 +53,9 @@ test('what was said and typed during a pause, before a reload or by somebody lef
   w.rec.state = 'on'; await w.go(1000); assert.deepEqual(w.said('words'), []);
   w.rec.omit.add('Ravi'); w.msgs = [...w.msgs, { id: 'm2', speaker: 'Ravi', text: 'leave me out' }, { id: 'm3', speaker: 'Asha', text: 'an old question', printed: 1e12 - 1200000 }]; await w.go(1000); assert.deepEqual(w.said('words'), []);
   w.msgs = [...w.msgs, { id: 'm4', speaker: 'Asha', text: 'a new one' }]; await w.go(1000); assert.deepEqual(w.said('words').flat().map((x) => x.text), ['a new one']);
+});
+test('somebody who hasn’t been told yet isn’t listened to', async () => {
+  const w = world(); w.plan(); await w.go(6000); w.untold = new Set(['Kapoor']);
+  w.rows = [{ key: 5, speaker: 'Kapoor', text: 'Nova, who else is here?' }]; w.msgs = [{ id: 'u1', speaker: 'Kapoor', text: 'hello all' }]; await w.go(1000); assert.deepEqual(w.said('words'), []);
+  w.untold = null; w.rows = [{ key: 5, speaker: 'Kapoor', text: 'Nova, who else is here? I like the page.' }]; await w.go(1000); assert.deepEqual(w.said('words').flat().map((x) => x.text), ['I like the page.']);
 });

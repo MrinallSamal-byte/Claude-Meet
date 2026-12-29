@@ -162,3 +162,37 @@ test('a short yes isn’t taken for one from before the notice', () => {
   t.update([{ key: 3, speaker: 'Asha', text: 'Shall we make the button green?' }], 60000);
   assert.ok(t.update([{ key: 4, speaker: 'Asha', text: 'Shall we make the button green?' }, { key: 5, speaker: 'Ravi', text: 'Yes.' }], 62000).some((b) => b.text === 'Yes.'));
 });
+
+// People who come during the call, on a pretend clock. count: whether Meet says how many are here.
+function room({ count } = {}) {
+  let now = Date.UTC(2026, 11, 29, 9);
+  const w = { rows: [], chat: [], names: ['Asha'], total: 2, notices: [], kept: new Map() };
+  const page = { meeting: () => ({ code: 'abc-defg-hij', title: 'T' }), captions: () => ({ found: true, rows: w.rows.map((r) => ({ ...r })) }), chat: () => ({ open: true, messages: w.chat }), people: () => new Set(w.names), names: () => [...w.names], total: () => (count ? w.total : null), sharedScreen: () => null, selfName: () => 'Jay', openChat: async () => true, sendChat: async () => { if (w.deaf) return false; w.notices.push(Math.round((now - w.t0) / 1000)); return true; } };
+  const r = (w.r = new MT.Recorder({ page, screens: MT.screens, now: () => now, store: { begin: async () => {}, put: (id, e) => w.kept.set(e.id, e), told: () => {}, end: async () => {}, active: () => {} } }));
+  w.start = async () => { w.t0 = now; await r.start({ how: 'chat', text: 'notice' }, 'Jay'); r.timers.forEach(clearInterval); };
+  w.go = async (s) => { for (let i = 1; i <= s * 2; i++) { now += 500; r.readWords(); if (i % 4 === 0) await r.lateComers(); } };
+  w.said = () => [...w.kept.values()].filter((e) => e.text && e.kind !== 'event').map((e) => e.text);
+  return w;
+}
+test('whoever comes later is told before a word of theirs is kept', async () => {
+  const w = room(); await w.start(); await w.go(10);
+  w.names.push('Ravi'); await w.go(1); w.rows.push({ key: 1, speaker: 'Ravi', text: 'Between us, I look for another job.' }); w.chat.push({ id: 'm1', speaker: 'Ravi', text: 'secret link' }); await w.go(1);
+  assert.deepEqual(w.said(), []); await w.go(8); assert.equal(w.notices.length, 1); assert.ok(w.notices[0] <= 16, String(w.notices));
+  w.rows[0].text += ' The button should be green.'; await w.go(2); assert.deepEqual(w.said(), ['The button should be green.']);
+  // Someone who can't be told isn't recorded, and the notes pause.
+  w.deaf = true; w.names.push('Meera'); w.rows.push({ key: 2, speaker: 'Meera', text: 'Nobody told me about this.' }); await w.go(60);
+  assert.equal(w.r.state, 'paused'); assert.deepEqual(w.said(), ['The button should be green.']);
+});
+test('ten people come one after another: a few notices, not ten', async () => {
+  const w = room(); await w.start(); await w.go(5);
+  for (let i = 0; i < 10; i++) { w.names.push('Person ' + i); await w.go(6); } await w.go(40); assert.ok(w.notices.length <= 3, String(w.notices));
+});
+test('a big call: somebody who only comes into the picture was here all along', async () => {
+  const w = room({ count: true }); w.total = 30; await w.start(); await w.go(20);
+  w.names = ['Asha', 'Ravi']; w.rows.push({ key: 1, speaker: 'Ravi', text: 'Let us move the login button.' }); await w.go(40); assert.equal(w.notices.length, 0); assert.deepEqual(w.said(), ['Let us move the login button.']);
+  w.total = 31; w.names = ['Asha', 'Meera']; await w.go(1); w.rows.push({ key: 2, speaker: 'Meera', text: 'Am I late?' }); await w.go(10); assert.equal(w.notices.length, 1); assert.deepEqual(w.said(), ['Let us move the login button.']);
+});
+test('drawn again at the moment a line is corrected: still one turn', () => {
+  const t = new CaptionTracker(); t.update([{ key: 1, speaker: 'Asha', text: 'We talk about the shop.' }, { key: 2, speaker: 'Ravi', text: 'The delivery page should show four' }], 0);
+  t.update([{ key: 11, speaker: 'Asha', text: 'We talk about the shop.' }, { key: 12, speaker: 'Ravi', text: 'The delivery page should show 499 rupees.' }], 500); assert.equal(t.count, 2);
+});

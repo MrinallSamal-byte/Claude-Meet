@@ -7,7 +7,8 @@
   // "pause notes", with quotes or politely, in English and Hindi.
   const PAUSE = /^\W*(?:(?:hey|hi|ok|okay|pls|plz|please|kindly|can|could|would|will|you|we|let'?s|just|bhai|sir|ji)\W+)*(?:pause|stop)\s+(?:the\s+|these\s+|your\s+|taking\s+|making\s+)?(?:notes?|note[- ]?taking|recording)\b|^\W*(?:notes?|recording)\s+(?:band|rok|bandh|ruko|roko)\b|^\W*(?:नोट्?स|रिकॉर्डिंग)\s+(?:बंद|रोक)/iu;
   const FRESH = 180000; // back within this time, it's still the same call
-  const LATE_GAP = 120000;
+  const LATE_GAP = 30000; // notices for people who join one after another, and less when one of them speaks
+  const SOON_GAP = 5000;
 
   class Recorder {
     constructor({ page, screens, store, onChange, now }) {
@@ -36,6 +37,8 @@
       this.names = new Set();
       this.known = new Set();
       this.lastTold = 0;
+      this.count = null; // how many Meet says are here
+      this.came = 0; // how many joined since everybody was told
       this.last = '';
       this.message = '';
     }
@@ -43,6 +46,15 @@
     say(text, ms) { this.message = text; clearTimeout(this.fade); if (ms) this.fade = setTimeout(() => { if (this.message === text) { this.message = ''; this.onChange(); } }, ms); this.onChange(); }
     // The people in the call, by name where Meet gives one.
     here() { const names = this.page.names ? this.page.names() : []; return new Set(names.length ? names.filter((n) => n !== this.selfName && n !== 'You') : this.page.people()); }
+    // Whether anybody can have joined at all. Somebody who only wasn't in the picture before was
+    // here when the notice was posted.
+    joined() {
+      const n = this.page.total ? this.page.total() : null;
+      if (n === null) return true;
+      if (this.count === null) this.came = this.lastTold === 0 ? 1 : 0; else if (n > this.count) this.came += n - this.count;
+      this.count = n;
+      return this.came > 0;
+    }
     mark() { for (const m of this.page.chat(this.now()).messages) this.chatIds.set(m.id, null); }
 
     t() { return this.now() - this.t0; }
@@ -70,7 +82,7 @@
       this.state = 'on';
       this.remember();
       this.timers.forEach(clearInterval);
-      this.timers = [setInterval(() => this.readWords(), 500), setInterval(() => this.readScreen(), 1000), setInterval(() => this.lateComers(), 5000)];
+      this.timers = [setInterval(() => this.readWords(), 500), setInterval(() => this.readScreen(), 1000), setInterval(() => this.lateComers(), 2000)];
       this.readWords();
       this.onChange();
     }
@@ -109,6 +121,9 @@
       this.onChange();
     }
 
+    // In the call, but not told yet. Nothing they say or write is kept.
+    untold(rows) { if (!this.told || this.told.how !== 'chat') return new Set(); const out = new Set(); if (!this.joined()) return out; let here; for (const r of rows) { if (!r.speaker || r.speaker === 'You' || r.speaker === this.selfName || this.known.has(r.speaker)) continue; here = here || this.here(); if (here.has(r.speaker)) out.add(r.speaker); } if (out.size) this.waits = true; return out; }
+
     who(name) { return name === 'You' && this.selfName ? this.selfName : name; }
 
     readWords(final) {
@@ -117,8 +132,11 @@
       const caps = this.page.captions();
       this.seen.captions = caps.found;
       const rows = caps.rows.map((r) => ({ ...r, speaker: this.who(r.speaker) }));
-      for (const r of rows) if (!this.omit.has(r.speaker)) this.names.add(r.speaker);
-      for (const block of this.tracker.update(rows.filter((r) => !this.omit.has(r.speaker)), t)) {
+      const chatNow = this.page.chat(this.now());
+      const untold = this.untold([...rows, ...chatNow.messages]);
+      for (const r of rows) if (untold.has(r.speaker)) this.tracker.hold(r, rows, t);
+      for (const r of rows) if (!this.omit.has(r.speaker) && !untold.has(r.speaker)) this.names.add(r.speaker);
+      for (const block of this.tracker.update(rows.filter((r) => !this.omit.has(r.speaker) && !untold.has(r.speaker)), t)) {
         this.seen.lastSpeech = t;
         this.last = block.text;
         this.store.put(this.id, clean(block));
@@ -126,7 +144,7 @@
       this.counts.speech = this.tracker.count;
 
       const wall = this.now();
-      const chat = this.page.chat(wall);
+      const chat = chatNow;
       const wasOpen = this.seen.chat;
       this.seen.chat = chat.open;
       let pausedBy = null;
@@ -139,7 +157,7 @@
           continue;
         }
         this.chatIds.set(m.id, null);
-        if (!this.omit.has(speaker)) this.names.add(speaker);
+        if (!this.omit.has(speaker) && !untold.has(speaker)) this.names.add(speaker);
         if (this.told.text && squash(m.text) === squash(this.told.text)) continue;
         if (this.again && squash(m.text) === squash(this.again)) continue;
         if (m.printed && m.printed + 59999 < this.t0) continue;
@@ -153,7 +171,7 @@
           if (!live && m.printed) this.store.cut(this.id, Math.max(0, m.printed - this.t0));
           continue;
         }
-        if (this.omit.has(speaker)) continue;
+        if (this.omit.has(speaker) || untold.has(speaker)) continue;
         this.chatIds.set(m.id, m.text);
         const at = live || !m.printed ? t : Math.min(t, Math.max(0, m.printed + 30000 - this.t0));
         this.store.put(this.id, { id: 'c' + m.id, kind: 'chat', t: at, speaker, text: m.text, links: m.links, approx: !live || undefined });
@@ -204,13 +222,19 @@
 
     // Someone who joins late can't see earlier chat messages, so the notice goes out again.
     async lateComers() {
-      if (this.state !== 'on') return;
+      if (this.state !== 'on' || this.telling) return;
       const here = this.here();
       const fresh = [...here].filter((p) => !this.known.has(p));
-      if (!fresh.length || this.now() - this.lastTold < (this.failed ? 10000 : LATE_GAP)) return;
+      if (fresh.length && !this.joined()) { fresh.forEach((p) => this.known.add(p)); return; }
+      if (!fresh.length || this.now() - this.lastTold < (this.failed ? 10000 : this.waits ? SOON_GAP : LATE_GAP)) return;
       this.lastTold = this.now();
-      if (this.told.how !== 'chat') { fresh.forEach((p) => this.known.add(p)); return this.say(`${fresh.length === 1 && /\p{L}/u.test(fresh[0]) && !/^spaces\//.test(fresh[0]) ? fresh[0] : 'Someone'} joined. Please tell them about the notes.`, 60000); }
-      if (await this.page.sendChat(this.told.text)) { this.failed = 0; fresh.forEach((p) => this.known.add(p)); this.store.told(this.id, this.t()); return this.remember(); }
+      this.waits = false;
+      const came = this.came;
+      if (this.told.how !== 'chat') { this.came = 0; fresh.forEach((p) => this.known.add(p)); return this.say(`${fresh.length === 1 && /\p{L}/u.test(fresh[0]) && !/^spaces\//.test(fresh[0]) ? fresh[0] : 'Someone'} joined. Please tell them about the notes.`, 60000); }
+      this.telling = true;
+      const sent = await Promise.resolve(this.page.sendChat(this.told.text)).catch(() => false);
+      this.telling = false;
+      if (sent) { this.failed = 0; this.came -= came; fresh.forEach((p) => this.known.add(p)); this.store.told(this.id, this.t()); return this.remember(); }
       // Nobody may be on the record without knowing.
       if (++this.failed < 3) return;
       this.failed = 0;

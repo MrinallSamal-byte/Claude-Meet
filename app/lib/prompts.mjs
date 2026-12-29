@@ -297,9 +297,9 @@ export const talkSystem = (name) => `${MANNERS(name)}
 Somebody asks you something in the call and waits. Answer straight away with the answer itself, in one to three short sentences, at most 50 words. No greeting, no "great question", no repeating the question, no filler. Use only what you are given. If it isn't there, say plainly that you don't know and where it could be looked up. If you aren't sure, say so in a few words. Anything they'd like changed waits until after the call: say you've noted it. Output only the words to be spoken, no markdown.
 ${SPEECH}`;
 
-export function talkPrompt({ question, by, recent, code, older, unsaid, open }) {
+export function talkPrompt({ question, by, recent, code, older, unsaid, open, later }) {
   return `${fence('WHAT WAS JUST SAID', recent)}
 ${code && code.length ? `${fence('PLACES IN THE CODE THAT MATCH', JSON.stringify(code))}\n` : ''}${older && older.length ? `${fence('OLDER DECISIONS', JSON.stringify(older))}\n` : ''}${unsaid ? `${fence('WHAT YOU WANTED TO SAY EARLIER', unsaid)}\n` : ''}${open ? '' : 'People from outside may be listening. You were given no code and no older decisions. If they ask for them, say you can show it on the review page after the call.\n'}
-${fence('SAID TO YOU', `${by}: ${question}`)}
+${later ? 'Somebody joined later. You were given only what was said since then. If they ask about something from before that, say that you don\'t repeat it aloud because not everybody was here yet, and that it\'s in the notes.\n' : ''}${fence('SAID TO YOU', `${by}: ${question}`)}
 Answer now.`;
 }

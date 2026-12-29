@@ -56,7 +56,7 @@ export class Seat {
     this.count = { thinks: 0, hands: 0, answers: 0 };
     this.lastWord = 0; this.lastThink = 0; this.lastHand = -1e12; this.thoughtTo = 0;
     this.pending = null; this.saying = null; this.due = null; this.thinking = false; this.n = 0;
-    this.note = ''; this.talkFrom = Infinity; this.left = new Set(); this.strangers = new Set();
+    this.note = ''; this.talkFrom = Infinity; this.left = new Map(); this.strangers = new Set();
     this.over = false;
   }
 
@@ -70,7 +70,7 @@ export class Seat {
     let l = this.byKey.get(key);
     if (l && l.speaker !== speaker && !me) l = null;
     if (!l && had > from) { text = text.slice(had - from); from = had; if (!text.trim()) return; }
-    if (!me) this.arrive([speaker]);
+    if (!me) { this.arrive([speaker]); if (this.left.has(speaker)) this.left.set(speaker, now); }
     if (!l) { l = { from, id: 'S' + (this.lines.length + 1), kind: 'speech', t: now - this.t0, speaker: me ? this.name : speaker, text: '', me, done: 0 }; this.lines.push(l); this.byKey.set(key, l); }
     if (from < l.from) { text = text.slice(l.from - from); from = l.from; if (!text.trim()) return; }
     text = l.text.slice(0, from - l.from) + text;
@@ -103,7 +103,10 @@ export class Seat {
     const tries = [parts.slice(-1)[0], parts.slice(-2).join(' '), parts.slice(-3).join(' ')].map((x) => x.trim()).filter((x, i, a) => x && a.indexOf(x) === i);
     const o = { name: this.name, handUp: !!(this.pending && this.pending.up), speaking: !!this.saying, twin: !!this.twin, people: [...new Set([...this.people, ...this.came.keys()])] };
     const heard = tries.map((x) => [hear(x, o), x]).filter(([h]) => h);
-    const is = (k) => heard.find(([h]) => h === k);
+    // An invitation in the last sentence stands, whatever was said before it.
+    // And its name, just begun after a full stop, may be the start of one.
+    const inLast = (heard.length && heard[0][1] === tries[0] && ['go', 'question'].includes(heard[0][0])) || !plain(tries[0] || '').trim().includes(' ');
+    const is = (k) => heard.find(([h, x]) => h === k && !(inLast && k === 'wait' && x !== tries[0]));
     // "Nova, go ahead. Thanks.": the thanks belong to the invitation.
     if (is('stop') && this.saying.line === l.id && now - (this.saying.started || now) < 2500 && /^\W*(?:(?:ok|okay|thanks|thank you|please|great|cool|shukriya|dhanyavaad|शुक्रिया|धन्यवाद)\W*)+$/iu.test(parts.slice(-1)[0])) { l.done = l.text.length; return; }
     if (is('stop')) { l.done = l.text.length; this.due = null; return this.hush('asked to stop'); }
@@ -122,8 +125,10 @@ export class Seat {
 
   setPeople(names) {
     // Whoever left and comes back missed what was said meanwhile.
-    for (const n of this.people) if (!names.includes(n)) this.left.add(n);
-    for (const n of names) if (this.left.delete(n) && this.now() - this.t0 >= 60000) this.came.delete(n);
+    // A picture that is off the page for a moment, or somebody still talking, hasn't left.
+    const now = this.now();
+    for (const n of this.people) if (!names.includes(n) && !this.left.has(n)) this.left.set(n, now);
+    for (const n of names) { const at = this.left.get(n); this.left.delete(n); if (at && now - at >= 60000) this.came.delete(n); }
     this.people = names;
     this.arrive(names);
     const t = sameSounding(this.name, names);
@@ -164,6 +169,9 @@ export class Seat {
   // ---- its own view
 
   recent(n = 40) { return this.lines.slice(-n); }
+  // When the last person came. What it says aloud reaches everybody, so its own view rests
+  // only on what everybody heard.
+  newest() { const t = Math.max(0, ...this.came.values()); return t < 60000 ? 0 : t; }
   tl(lines = this.lines) { const at = lines.filter((l) => !l.echo); return { lines: at, byId: Object.fromEntries(at.map((l) => [l.id, l])), ai: [this.name] }; }
 
   async tick() {
@@ -188,7 +196,8 @@ export class Seat {
     const upto = this.lines.length;
     this.thoughtTo = upto;
     this.gap = this.pending ? this.rules.thinkEvery : Math.min(this.rules.thinkRest, (this.gap || this.rules.thinkEvery) * 1.2);
-    const lines = this.recent();
+    const all = this.newest();
+    const lines = this.recent().filter((l) => l.t >= all);
     const text = lines.map((l) => l.text).join(' ');
     const code = this.open ? match(this.site, text) : [];
     const old = this.open ? this.olderAbout(text) : [];
@@ -219,7 +228,8 @@ export class Seat {
     this.spot = null;
     if (o.kind === 'clash_code') { const c = this.site && confirm(this.site, { file: o.file, line_text: o.line_text }); if (!c) return no('the code doesn’t show it'); proof = `${c.file}, line ${c.line}: ${c.text.slice(0, 160)}`; this.spot = `${c.file}, line ${c.line}`; }
     if (o.kind === 'clash_older') { const d = old.find((x) => x.id === o.older); if (!d) return no('no such decision'); proof = `${d.meeting}, ${d.date}: ${d.decided || d.title}`; }
-    const l = findQuote(this.tl(), String(o.line || ''), String(o.quote || ''));
+    const all = this.newest();
+    const l = findQuote(this.tl(this.lines.filter((x) => x.t >= all)), String(o.line || ''), String(o.quote || ''));
     if (!l || l.me) return no('nobody said that');
     proof = proof || `${clock(l.t)} ${l.speaker}: “${String(o.quote).trim().slice(0, 200)}”`;
     const topic = String(o.topic || '').trim().slice(0, 60) || say.slice(0, 40);
@@ -286,14 +296,15 @@ export class Seat {
     this.count.answers++;
     // Who came late isn't told what was said before, by it at least.
     // With a stranger in the room, nothing from before they came is used, whoever asks.
-    const from = Math.max(this.came.get(d.by) || 0, ...[...this.strangers].map((n) => this.came.get(n) || 0));
-    const newest = Math.max(0, ...this.came.values());
+    // Unless the call is only the team's, anybody new may be such a stranger.
+    const newest = this.newest();
+    const from = this.open ? Math.max(this.came.get(d.by) || 0, ...[...this.strangers].map((n) => this.came.get(n) || 0)) : newest;
     const lines = this.recent(30).filter((l) => from < 60000 || l.t >= from || l === d.line);
     const text = d.line.text.slice(-400);
     const about = text + ' ' + lines.slice(-6).map((l) => l.text).join(' ');
     if (from >= 60000 && this.talkFrom < from) this.anew();
     this.talkFrom = Math.min(this.talkFrom, ...lines.map((l) => l.t));
-    const last = this.pending && (newest < 60000 || this.pending.said >= newest) ? { say: this.pending.say, t: now - this.t0 } : [...this.unsaid].reverse().find((u) => (this.open || !u.inside) && (newest < 60000 || u.from >= newest));
+    const last = this.pending && this.pending.said >= newest ? { say: this.pending.say, t: now - this.t0 } : [...this.unsaid].reverse().find((u) => (this.open || !u.inside) && u.from >= newest);
     const id = this.begin(d, '', 'question');
     const hi = /[\u0900-\u097f]/.test(text);
     const slow = [setTimeout(async () => { if (n || !this.saying || this.saying.id !== id || this.saying.mute) return; const sound = await (this.checking = this.checking || {})[hi] || (this.checking[hi] = await this.speak(hi ? 'एक सेकंड।' : 'Let me check.').catch(() => null)); if (!sound || n || !this.saying || this.saying.id !== id) return; this.mine.push({ text: hi ? 'एक सेकंड।' : 'Let me check.', t: this.now(), id }); this.out({ do: 'say', id, clips: [sound], more: true }); }, this.rules.check), setTimeout(() => { if (!n && this.saying && this.saying.id === id && !this.saying.mute) { this.saying.mute = 'late'; this.out({ do: 'say', id, clips: [], more: false }); } }, this.rules.late)];
@@ -305,7 +316,7 @@ export class Seat {
       line = line.then(async () => { if (!this.saying || this.saying.id !== id) return; const sound = this.saying.mute ? null : await this.speak(clean).catch((e) => { this.log('no voice: ' + e.message); if (this.saying && this.saying.id === id) this.saying.mute = this.saying.mute || 'voice'; return null; }); if (!this.saying || this.saying.id !== id) return; this.saying.text += (this.saying.text ? ' ' : '') + clean; if (!this.saying.mute) this.mine.push({ text: clean, t: this.now(), id }); if (sound && !this.saying.mute) this.out({ do: 'say', id, clips: [sound], more: true }); }).catch((e) => { failed = failed || e; });
     });
     try {
-      await this.talk.ask(talkPrompt({ question: text, by: d.by, recent: story(this.tl(lines), { brief: true }), code: this.open ? match(this.site, about, 5) : [], older: this.open ? this.olderAbout(about) : [], unsaid: last && now - this.t0 - last.t < 240000 ? last.say : null, open: this.open }), (t) => cut.add(t));
+      await this.talk.ask(talkPrompt({ question: text, by: d.by, recent: story(this.tl(lines), { brief: true }), code: this.open ? match(this.site, about, 5) : [], older: this.open ? this.olderAbout(about) : [], unsaid: last && now - this.t0 - last.t < 240000 ? last.say : null, open: this.open, later: from >= 60000 }), (t) => cut.add(t));
       cut.end();
     } catch (e) { failed = e; if (['limit', 'signin', 'missing'].includes(e.kind)) { this.off = e.kind; this.note = 'The AI program can’t answer right now. I keep taking notes.'; } }
     await line;
