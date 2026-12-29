@@ -147,13 +147,13 @@ export default [
     T('fax', 'finalized', { line: 'S1', yes: ['S2'] }),
     T('whatsapp', ['deferred', 'conflict'], { line: 'S1', trap: { line: 'S1', yes: ['S4'] } })),
   M('Three versions', `
-[00:10] Asha: The title could be Learn to dance.
-[00:14] Ravi: Or Dance with us.
-[00:20] Asha: Dance with us, yes.
-[06:00] Ravi: What about the title Find your rhythm?
-[06:07] Asha: Nice, better. Find your rhythm, final.
+[00:10] Asha: The title could be Learn to paint.
+[00:14] Ravi: Or Paint with us.
+[00:20] Asha: Paint with us, yes.
+[06:00] Ravi: What about the title Find your colours?
+[06:07] Asha: Nice, better. Find your colours, final.
 [06:12] Meera: Love it.`,
-    T('title', 'finalized', { has: ['Find your rhythm'], hasnt: ['Dance with us', 'Learn to dance'], line: 'S4', yes: ['S5'], trap: { line: 'S2', yes: ['S3'], value: 'Dance with us' } })),
+    T('title', 'finalized', { has: ['Find your colours'], hasnt: ['Paint with us', 'Learn to paint'], line: 'S4', yes: ['S5'], trap: { line: 'S2', yes: ['S3'], value: 'Paint with us' } })),
   M('Taken back at the last minute', `
 [00:10] Ravi: I'll hide the blog link from the menu.
 [00:15] Asha: Yes please.

@@ -2279,16 +2279,16 @@
 },
 "Three versions": {
 "sort": {
-"summary": "The group looked for a title. They first leaned to 'Dance with us', then Ravi suggested 'Find your rhythm', which Asha called final and Meera loved.",
+"summary": "The group looked for a title. They first leaned to 'Paint with us', then Ravi suggested 'Find your colours', which Asha called final and Meera loved.",
 "topics": [
 {
 "title": "Title text",
 "status": "finalized",
-"change": "Set the title to \"Find your rhythm\".",
+"change": "Set the title to \"Find your colours\".",
 "values": [
 {
 "name": "title",
-"value": "Find your rhythm",
+"value": "Find your colours",
 "line": "S4"
 }
 ],
@@ -2296,7 +2296,7 @@
 "agreement": [
 {
 "line": "S5",
-"quote": "Nice, better. Find your rhythm, final.",
+"quote": "Nice, better. Find your colours, final.",
 "how": "said_yes"
 },
 {
@@ -2309,27 +2309,27 @@
 "earlier": [
 {
 "line": "S1",
-"quote": "The title could be Learn to dance.",
-"value": "Learn to dance"
+"quote": "The title could be Learn to paint.",
+"value": "Learn to paint"
 },
 {
 "line": "S2",
-"quote": "Or Dance with us.",
-"value": "Dance with us"
+"quote": "Or Paint with us.",
+"value": "Paint with us"
 }
 ],
 "quotes": [
 {
 "line": "S3",
-"quote": "Dance with us, yes."
+"quote": "Paint with us, yes."
 },
 {
 "line": "S4",
-"quote": "What about the title Find your rhythm?"
+"quote": "What about the title Find your colours?"
 },
 {
 "line": "S5",
-"quote": "Nice, better. Find your rhythm, final."
+"quote": "Nice, better. Find your colours, final."
 },
 {
 "line": "S6",
@@ -2363,7 +2363,7 @@
 "verdict": "right",
 "status": "finalized",
 "line": "S5",
-"why": "'Find your rhythm' replaced the earlier titles, Asha called it final in S5, Meera agreed in S6, and nobody pushed back. The text matches."
+"why": "'Find your colours' replaced the earlier titles, Asha called it final in S5, Meera agreed in S6, and nobody pushed back. The text matches."
 }
 ],
 "missed": []
