@@ -127,8 +127,13 @@ export async function serve({ port = 0, demo = null, hub: set = {} } = {}) {
       else if (['build', 'skip'].includes(answer.do)) {
         const was = all[item] || {};
         const row = answer.reply !== undefined && review(m).open.find((x) => x.id === item);
-        const got = row ? heard(row, String(answer.reply).slice(0, 1500), was) : answer;
-        all[String(item).slice(0, 8)] = got.do === 'skip' ? { do: 'skip' } : { do: 'build', text: String(got.text ?? was.text ?? '').slice(0, 1500), where: String(got.where ?? was.where ?? '').slice(0, 600), ...(got.asked ? { asked: got.asked } : {}), ...(got.reply ? { reply: true } : {}), ...(got.anyway || was.anyway ? { anyway: true } : {}), ...(got.twice || was.twice ? { twice: true } : {}), ...(got.again || was.again ? { again: Number(got.again || was.again) } : {}) };
+        const got = row ? heard(row, String(answer.reply).slice(0, 1500)) : answer;
+        const more = got.side ? [...(was.more || []).filter((x) => x.question !== got.side.question), got.side].slice(-12) : was.more;
+        // The same answer once more to a question that came back still says: go on.
+        const again = row && !row.will && got.do !== 'skip' && (got.side ? (was.more || []).some((x) => x.question === got.side.question && x.text === got.side.text) : row.kind === 'where' && got.where === was.where);
+        const n = (was.n || 0) + (again ? 1 : 0);
+        const asked = got.asked || (got.text === undefined || got.text === was.text ? was.asked : undefined); const whereAsked = got.whereAsked || (got.where === undefined ? was.whereAsked : undefined);
+        all[String(item).slice(0, 8)] = got.do === 'skip' ? { do: 'skip' } : { do: 'build', text: String(got.text ?? was.text ?? '').slice(0, 1500), where: String(got.where ?? was.where ?? '').slice(0, 600), ...(asked ? { asked } : {}), ...(whereAsked ? { whereAsked } : {}), ...(more && more.length ? { more } : {}), ...(n ? { n } : {}), ...(got.anyway || (was.anyway && !got.side && got.text === undefined && got.where === undefined) ? { anyway: true } : {}), ...(got.twice || was.twice ? { twice: true } : {}), ...(got.again || was.again ? { again: Number(got.again || was.again) } : {}) };
         // Their own name for a place is kept for later meetings, not a "no" or a picked answer.
         const named = got.do === 'build' && (got.named || (!row && answer.where && readReply(answer.where).kind === 'text' && String(answer.where)));
         const it = named && m.sorted && m.sorted.items.find((x) => x.id === item); const root = (m.places && m.places.root) || (m.run && m.run.root); const words = it && it.place && (it.place.words || it.place.page);
@@ -173,17 +178,20 @@ export async function serve({ port = 0, demo = null, hub: set = {} } = {}) {
     recheck: async () => { await refresh(); return {}; },
   };
   // What the person pressed or typed under a question, read against that very question.
-  const heard = (row, raw, was) => {
+  const heard = (row, raw) => {
     const r = readReply(raw, row);
     const asked = { question: row.question || row.change, options: inOrder(row.options, row.suggest) };
     const say = (m) => { throw new Error(m); };
+    const side = (text) => ({ do: 'build', side: { question: String(asked.question).slice(0, 400), options: asked.options, text } });
+    if (r.kind === 'open') say('It stays open until you know. Answer it then.');
+    if ((row.kind === 'held' || row.kind === 'broke') && (r.kind === 'yes' || /^\W*(?:please |yes,? |ok,? )*(?:allow|try|retry|run|again|let it|keep it)\b.{0,20}$/i.test(raw))) return row.ask ? { do: 'build', anyway: true } : { do: 'build', again: Date.now() };
     if (r.kind === 'unclear') say(row.options.length > 1 ? 'That fits more than one answer. Press one of them, or say it in a few words.' : 'Say in a few words what should happen, or press a button.');
     // "No" to "the tab title too?" isn't "leave the change out".
-    if (r.kind === 'no') return row.side && row.kind !== 'where' && !r.hard && (row.options.some((o) => /^(?:yes|no)\b/i.test(o)) || /^(?:should|shall|do|does|is|are|can|could|will|would)\b/i.test(asked.question)) ? { do: 'build', text: /\p{L}/u.test(raw) ? raw : 'No', reply: true, asked } : { do: 'skip' };
+    if (r.kind === 'no') return row.side && row.kind !== 'where' && !r.hard && (row.options.some((o) => /^(?:yes|no)\b/i.test(o)) || /^(?:should|shall|do|does|is|are|can|could|will|would)\b/i.test(asked.question)) ? side(/\p{L}/u.test(raw) ? raw : 'No') : { do: 'skip' };
     if (r.kind === 'yes' && !row.suggest && row.options.length > 1) say('Which one? Press one of the answers.');
     const text = r.kind === 'yes' ? row.suggest || (row.side ? 'Yes' : '') : r.text;
-    if (row.kind === 'where') return r.kind === 'yes' && !row.suggest ? say('Where does it belong? Say it in a few words.') : { do: 'build', text: was.text || '', where: text, asked, named: r.kind === 'text' ? text : '' };
-    return { do: 'build', text, asked: text ? asked : undefined, reply: row.side || undefined };
+    if (row.kind === 'where') return r.kind === 'yes' && !row.suggest ? say('Where does it belong? Say it in a few words.') : { do: 'build', where: text, whereAsked: asked, named: r.kind === 'text' ? text : '' };
+    return row.side ? side(text) : { do: 'build', text, asked: text ? asked : undefined };
   };
   const free = (id) => { if (job && !job.done && job.meeting === id) throw new Error('Wait until the current step is done.'); };
   const get = (id) => { const m = W.Meeting.list().find((x) => x.id === id); if (!m) throw Object.assign(new Error('This meeting isn’t here any more.'), { status: 404 }); return m; };

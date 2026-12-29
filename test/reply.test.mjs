@@ -6,7 +6,7 @@ import { readReply } from '../app/lib/reply.mjs';
 const kind = (s, o) => readReply(s, o).kind;
 const pick = (s, options, suggest) => { const r = readReply(s, { options, suggest }); return r.kind === 'option' ? r.text : r.kind; };
 test('refusals and "later" in many words', () => {
-  for (const s of 'no|neither|none of these|not needed|leave it as is|keep the current one|let’s wait|not sure yet|on hold|next month|ask me later|we will decide next week|scrap it|no changes|nahi chahiye|abhi mat karo|baad mein|mat banao|chhodo|नहीं चाहिए|👎|❌'.split('|')) assert.equal(kind(s), 'no', s);
+  for (const s of 'no|neither|none of these|not needed|leave it as is|keep the current one|let’s wait|not sure yet|on hold|next month|we will decide next week|scrap it|no changes|nahi chahiye|abhi mat karo|baad mein|mat banao|chhodo|नहीं चाहिए|👎|❌'.split('|')) assert.equal(kind(s), 'no', s);
 });
 test('an instruction stays an instruction', () => {
   for (const s of 'no border|not 499 but 599|leave 20 pixels|don’t show it on phones|leave the title out|not in the footer|keep the old price|remove the border|next page button|yes and make it bold|no but smaller'.split('|')) assert.equal(kind(s), 'text', s);

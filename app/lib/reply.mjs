@@ -10,10 +10,17 @@ const YES = /^(?:(?:yes|yep|yeah|yup|y|ok|okay|sure|haan|han|ha|ji|हाँ|ह
 const THUMB = /^(?:👍|👌|✅|✔️?|💯|🙏)[\u{1F3FB}-\u{1F3FF}\uFE0F\s]*$/u;
 const DOWN = /^(?:👎|❌|🚫|✋|⛔|✖️?|❎)[\u{1F3FB}-\u{1F3FF}\uFE0F\s]*$/u;
 
+// "I'll ask Priya", "pending", "check with the client first": no answer yet. But "ask for the
+// phone number too" is one.
+const WHO = "(?:with|first|later|it|this|that|again|once|him|her|them|my|about|and (?:tell|let|get|come)|(?:the|our) (?:client|team|boss|owner|designer|customer|manager|others))";
+const LATER = 'pending|tbd|to be (?:decided|discussed|confirmed)';
+const FIND = 'ask|check|confirm|discuss|talk|think';
+const OPEN = new RegExp(`^(?:(?:ok|okay|hmm|well|wait|yes|so) )*(?:(?:(?:i|we|let|lets|let us) )?(?:me |ll |ill |will |have to |need to |must |should |want to |am going to |going to |gonna )+(?:(?:${FIND})(?: ${WHO}(?: .*)?| (?!for |if |the |a |to )[\\p{L}]+(?: (?:first|later|about it|tomorrow|today|and .*))?)?|find out|get back(?: to you)?)|(?:ask|check|confirm|discuss|talk) (?:with(?! an? )|to(?= \\p{L}+(?: (?:first|later|about it))?$)|first|later|him|her|them|my (?:boss|client|team|wife|husband|partner|manager)|(?:the|our) (?:client|team|boss|owner|designer|customer|manager|others))(?: .*)?|ask (?!for |if |the |a |to |twice|again)[\\p{L}]+(?: (?:first|later|about it|and .*))?|(?:its |it is |still |this is )*(?:${LATER})(?: (?:with|from|on|by|until|till|for) .{0,40})?|(?:its |it is |this is )?still open|(?:discuss|decide) (?:it |this |that )?(?:next|in|on|at|tomorrow|with|together).*|no idea|dunno|idk|pata nahi|p(?:oo|u)chh? ?(?:na|ta|ti|ke|kar|lu)\\b.*)$`, 'u');
+
 export const inOrder = (options, suggest) => [...(options || [])].sort((x, y) => (y === suggest) - (x === suggest));
 
 // kind: 'option' (text is that option), 'no' (hard: leave it out whatever was asked),
-// 'yes', 'text' (words for the builder) or 'unclear'.
+// 'yes', 'text' (words for the builder), 'open' (they'll find out first) or 'unclear'.
 export function readReply(raw, { options = [], suggest = '', none = '' } = {}) {
   const text = String(raw || '').replace(/[’‘]/g, "'").trim();
   const flat = (v) => plain(String(v).replace(/[’‘']/g, ''));
@@ -25,6 +32,7 @@ export function readReply(raw, { options = [], suggest = '', none = '' } = {}) {
   const p = flat(text).replace(/ (?:please|pls)$/, '');
   const same = list.filter((o) => flat(o) === p);
   if (same.length) return pick(same[0]);
+  if (OPEN.test(p.replace(/[.,!]/g, ' ').replace(/\s+/g, ' ').trim())) return { kind: 'open', text };
   const w = p.replace(/[.,!]/g, ' ').split(/\s+/).filter(Boolean);
   const holds = (o, v) => new RegExp(`(?<![\\p{L}\\p{N}.])${v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu').test(o);
   // "2": the one that says 2, or else the second one.

@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { matters, roots } from './gate.mjs';
+import { answersOf, matters, roots } from './gate.mjs';
 import { story } from './timeline.mjs';
 
 const fence = (label, body) => {
@@ -163,7 +163,7 @@ For each change:
 export const BUILT = obj({ status: s({ enum: ['done', 'unclear', 'already'] }), summary: s({ description: 'what changed, one or two sentences a person who doesn’t code understands' }), affects: s({ description: 'what else may look or behave differently because of it, in one plain sentence, or empty when nothing does' }), question: s({ description: 'unclear: the one question to ask. Otherwise empty.' }), options: list(s({ description: 'unclear: the ways to do it, each a short action. Otherwise empty.' })), suggest: s({ description: 'unclear: the option you would choose, word for word from options, or empty' }), suggest_why: s({ description: 'what in the code or the meeting speaks for it, in one short sentence' }) });
 
 export function buildPrompt(item, project, pictures) {
-  const work = { task: item.change, owner_wants_adjusted: item.adjust || undefined, exact_values: item.values.map((v) => ({ name: v.name, value: v.value })), where: where(item), said: item.quotes.map((q) => `${q.speaker}: “${q.quote}”`), question_to_owner: item.asked || undefined, answer_from_owner: item.answer || item.said || undefined, owner_adjusted_later: item.wishes && item.wishes.length ? item.wishes : undefined, old_versions_not_to_use: item.earlier.map((e) => e.value) };
+  const work = { task: item.change, owner_wants_adjusted: item.adjust || undefined, exact_values: item.values.map((v) => ({ name: v.name, value: v.value })), where: where(item), said: item.quotes.map((q) => `${q.speaker}: “${q.quote}”`), answers_from_owner: answersOf(item).length ? answersOf(item) : undefined, owner_adjusted_later: item.wishes && item.wishes.length ? item.wishes : undefined, old_versions_not_to_use: item.earlier.map((e) => e.value) };
   return `Make one agreed change in the project in this folder.
 
 ${fence('TASK', JSON.stringify(work, null, 1))}
@@ -174,7 +174,7 @@ ${item.adjust ? 'The change was already made on this branch. The owner looked at
 - "where" was worked out and checked beforehand. Start there, and change the same thing elsewhere only if the task says so. If the code shows that this place is wrong, answer "unclear".
 - Read the code first and follow the way it's written.${project.guide ? ` The project's own rules are in ${project.guide}.` : ''}
 - Change only what this task needs. No clean-ups, no extras, no new packages.
-- Use exact_values letter for letter.${item.answer || item.said ? ' Where "answer_from_owner" says something else, the answer wins. Read it as the reply to "question_to_owner", and don\'t ask the same thing again.' : ''}${item.wishes && item.wishes.length ? ' "owner_adjusted_later" came last, so it wins over everything before it.' : ''}
+- Use exact_values letter for letter.${answersOf(item).length ? ' "answers_from_owner" holds each question the owner was asked and the answer. All of them count together, they win over the rest, and don\'t ask the same thing again.' : ''}${item.wishes && item.wishes.length ? ' "owner_adjusted_later" came last, so it wins over everything before it.' : ''}
 - Find every place that must change for the task to be true everywhere, such as texts, styles, tests and translations.
 - Update tests that checked the old behaviour. Never delete, skip or weaken a test for another reason.
 - Don't run git. Don't touch lock files, build settings, CI files or .env files.

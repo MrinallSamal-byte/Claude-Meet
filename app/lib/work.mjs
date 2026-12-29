@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ask as askEngine, available, choose, EngineError } from './engines.mjs';
-import { applyAnswers, applySecondLook, gate, plain, roots } from './gate.mjs';
+import { answersOf, applyAnswers, applySecondLook, gate, plain, roots } from './gate.mjs';
 import * as P from './prompts.mjs';
 import { candidates, confirm, map, readProject } from './places.mjs';
 import { addedLines, changed, closeCopy, git, guard, inspect, lend, openCopy, packagesTouched, removedLines, runCheck, seal, tidy } from './project.mjs';
@@ -162,7 +162,9 @@ export async function sort(m, { say = nothing, signal, use, wish = settings() } 
 }
 
 export const plan = (m) => applyAnswers(m.sorted ? m.sorted.items : [], m.answers);
-const told = (i) => i.answer || i.said || '';
+const inWords = (x) => (x.question ? `Asked “${x.question}”: ${x.answer}` : x.answer);
+// Tells whether anything new was said. n counts the times the same answer was given again.
+export const told = (i) => [...answersOf(i).map((x) => x.answer), i.n ? '#' + i.n : ''].filter(Boolean).join('\n');
 // Was something answered since the last build that lets this one be tried again?
 export const answeredSince = (i, r) => !!r && ['question', 'held', 'broke'].includes(r.state) && (!!i.twice && !!r.twice || !!i.anyway && !!r.ask || !!i.again && i.again !== r.again || told(i) !== (r.answer || '') || (i.whereAnswer || '') !== (r.whereAnswer || ''));
 
@@ -176,7 +178,7 @@ export async function locate(m, projectDir, { say = nothing, signal, use, wish =
   const items = plan(m).filter((i) => i.status === 'finalized' && (!only || only.includes(i.id)));
   // on: a branch that already holds changes. What was found for the others still holds.
   const old = m.places && m.places.root === project.root && (on || m.places.head === project.head) ? m.places : { root: project.root, sub: project.sub, project: project.name, head: project.head, items: {} };
-  const todo = items.filter((i) => !old.items[i.id] || old.items[i.id].change !== i.change || (i.whereAnswer || '') !== (old.items[i.id].whereAnswer || '') || (!!old.items[i.id].question && told(i) !== (old.items[i.id].answer || '')) || (!!on && old.items[i.id].at !== on));
+  const todo = items.filter((i) => !old.items[i.id] || old.items[i.id].change !== i.change || (i.whereAnswer || '') !== (old.items[i.id].whereAnswer || '') || ((!!old.items[i.id].question || !!i.n) && told(i) !== (old.items[i.id].answer || '')) || (!!on && old.items[i.id].at !== on));
   if (!todo.length) { m.places = old; return old; }
   const at = path.join(home(), 'work', m.id, 'read');
   const pics = temp('screens');
@@ -192,7 +194,7 @@ export async function locate(m, projectDir, { say = nothing, signal, use, wish =
     const hints = Object.fromEntries(todo.map((i) => [i.id, { pages: guesses[i.id].pages, places: guesses[i.id].list.slice(0, 5).map((c) => ({ file: c.file, line: c.line, code: c.text, why: c.why.join(', '), also_on: c.shows_on.length > 1 ? c.shows_on.slice(0, 8) : undefined, styles: c.styles.length ? c.styles.map((x) => `${x.file}:${x.line} ${x.text}`) : undefined })) }]));
     const files = m.pictures(pics);
     say(`Finding the place for ${todo.length === 1 ? 'one change' : todo.length + ' changes'}`);
-    const answer = await ask(m, use.build, 'locate', { prompt: P.locatePrompt(todo.map((i) => ({ ...i, change: `${i.change}${i.whereAnswer ? ` (${i.asked && !told(i) ? `Asked “${i.asked.question}”${i.asked.options.length ? ` with the choices ${i.asked.options.map((o) => `“${o}”`).join(', ')}` : ''}, the` : 'The'} owner says where: ${i.whereAnswer})` : ''}${told(i) ? ` (${i.asked ? `Asked “${i.asked.question}”, the` : 'The'} owner decided: ${told(i)})` : ''}`, pictures: files.filter((f) => i.screens.includes(path.parse(f).name)) })), map(site), hints, known, plan(m).filter((i) => i.status === 'conflict').map((i) => ({ id: i.id, question: i.question, about: i.title }))), schema: P.LOCATE, cwd: at, folders: files.length ? [pics] : [], look: true, signal, about: { items: todo, guesses } }, wish);
+    const answer = await ask(m, use.build, 'locate', { prompt: P.locatePrompt(todo.map((i) => ({ ...i, change: `${i.change}${i.whereAnswer ? ` (${i.whereAsked ? `Asked “${i.whereAsked.question}”${(i.whereAsked.options || []).length ? ` with the choices ${i.whereAsked.options.map((o) => `“${o}”`).join(', ')}` : ''}, the` : 'The'} owner says where: ${i.whereAnswer})` : ''}${answersOf(i).map((x) => ` (${x.question ? `Asked “${x.question}”, the` : 'The'} owner decided: ${x.answer})`).join('')}`, pictures: files.filter((f) => i.screens.includes(path.parse(f).name)) })), map(site), hints, known, plan(m).filter((i) => i.status === 'conflict').map((i) => ({ id: i.id, question: i.question, about: i.title }))), schema: P.LOCATE, cwd: at, folders: files.length ? [pics] : [], look: true, signal, about: { items: todo, guesses } }, wish);
     if ((await changed(at)).length) throw new EngineError('failed', 'The project was changed while only looking for places. That copy was thrown away.');
     for (const i of todo) old.items[i.id] = { ...judge(site, i, guesses[i.id], (answer.items || []).find((x) => x && x.id === i.id)), twin: await twin(project, i, m.run ? [m.run.branch, ...(m.run.past || [])] : []), change: i.change, whereAnswer: i.whereAnswer, answer: told(i), at: project.head };
     old.routes = site.routes.length;
@@ -248,7 +250,9 @@ export function judge(site, item, guess, said) {
   }
   // The same words elsewhere are worth showing, even when the place is clear.
   out.elsewhere = guess.list.filter((c) => c.why.some((w) => /^shows/.test(w)) && !out.places.some((p) => p.file === c.file && Math.abs(p.line - c.line) < 6)).slice(0, 5).map((c) => ({ file: c.file, line: c.line, text: c.text, shows_on: c.shows_on }));
-  if ((item.whereAnswer || (told(item) && out.about === 'how')) && out.places.length) { out.question = ''; out.options = []; out.suggest = ''; }
+  // A picked place, or the same answer given twice, settles it. Words the finder still can't place don't.
+  const placed = item.whereAnswer && (item.n || !item.whereAsked || (item.whereAsked.options || []).includes(item.whereAnswer));
+  if ((placed || (told(item) && out.about === 'how')) && out.places.length) { out.question = ''; out.options = []; out.suggest = ''; }
   return out;
 }
 
@@ -286,7 +290,7 @@ export async function build(m, projectDir, { say = nothing, signal, use, wish = 
   const wishes = (id) => (run && run.root === project.root && run.items[id] && run.items[id].adjusts) || (run && run.wishes && run.wishes[id]) || undefined;
   const items = inOrder(wanted.map((i) => ({ ...i, where: places.items[i.id], wishes: wishes(i.id) })));
   // The reply only makes sense beside the question it answers.
-  if (run) for (const i of items) { const r = run.items[i.id]; if (!i.asked && r && r.question && answeredSince(i, r)) i.asked = { question: r.question, options: r.options }; }
+  if (run) for (const i of items) { const r = run.items[i.id]; if (!i.asked && !i.more && r && r.question && answeredSince(i, r)) i.asked = { question: r.question, options: r.options }; }
   if (resume) for (const i of items) { const r = run.items[i.id]; if (r && ['question', 'held', 'broke', 'held-up'].includes(r.state) && (r.state === 'held-up' || answeredSince(i, r))) delete run.items[i.id]; }
   if (!resume) {
     const date = (m.timeline.startedAt || new Date().toISOString()).slice(0, 10);
@@ -457,7 +461,7 @@ async function one(m, item, project, run, at, pics, engine, { say, signal, wish 
   // Commits travel to where others can read them, so they carry no names and no quotes.
   const first = item.quotes[0] || item.agreement[0];
   const day = (m.timeline.startedAt || '').slice(0, 10);
-  const body = item.adjust ? oneLine(`Adjusted afterwards: ${item.adjust}`, 400) : [item.change !== item.title ? item.change : '', item.answer ? oneLine(`Decided afterwards: ${item.answer}`, 400) : '', first ? `Talked about in the meeting${day ? ` on ${day}` : ''}, at ${first.at}.` : ''].filter(Boolean).join('\n\n');
+  const body = item.adjust ? oneLine(`Adjusted afterwards: ${item.adjust}`, 400) : [item.change !== item.title ? item.change : '', answersOf(item).length ? oneLine(`Decided afterwards: ${answersOf(item).map(inWords).join('. ')}`, 400) : '', first ? `Talked about in the meeting${day ? ` on ${day}` : ''}, at ${first.at}.` : ''].filter(Boolean).join('\n\n');
   await git(at, ['commit', '--no-verify', '--quiet', '-m', oneLine((item.adjust ? 'Adjust: ' : '') + item.title, 68), '-m', body]);
   await tidy(at);
   return { state: 'done', commit: await git(at, ['rev-parse', 'HEAD']), files: g.files.map((f) => f.file), gone: g.files.filter((f) => f.how === 'D').map((f) => f.file), lines: g.diff.slice(0, 60000), summary: oneLine(said.summary, 400), affects: oneLine(said.affects || '', 300), repaired, checks };
@@ -614,7 +618,7 @@ export async function audit(m, { say = nothing, signal, use, wish = settings(), 
   if (!run || run.state !== 'built') throw new EngineError('order', 'Build the changes first.');
   use = use || (await engines(wish)).use;
   const places = m.places;
-  const all = plan(m).map((i) => ({ ...i, where: places && places.items[i.id], adjusts: (run && run.items[i.id] && run.items[i.id].adjusts) || (told(i) ? [told(i)] : undefined) }));
+  const all = plan(m).map((i) => ({ ...i, where: places && places.items[i.id], adjusts: (run && run.items[i.id] && run.items[i.id].adjusts) || (answersOf(i).length ? answersOf(i).map(inWords) : undefined) }));
   const built = all.filter((i) => run.items[i.id] && run.items[i.id].state === 'done');
   const left = all.filter((i) => ['deferred', 'rejected', 'brainstorm', 'conflict', 'skipped'].includes(i.status) || (i.status === 'finalized' && run.items[i.id] && !['done', 'already', 'merged'].includes(run.items[i.id].state)));
   const root = run.root;

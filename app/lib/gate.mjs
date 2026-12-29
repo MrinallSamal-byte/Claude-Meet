@@ -10,7 +10,7 @@ const DOUBT = /\b(wait|hold (?:on|off|that|it|the)|hold|on second thought|second
 const LATER = /\b(not now|later|next (?:sprint|month|quarter|year|release|version)|after we (?:check|talk|know|launch)|come back to (?:it|this|that)|park (?:it|this|that)|postpone|on hold|hold (?:that|it|off)|baad mein|abhi nahi|agle (?:sprint|mahine))\b|बाद में|अभी नहीं/iu;
 const DREAM = /(?<!\b(?:in|within|for|after|than|not|just|only|least|most|valid|by|every|is|about)\s)\b(one day(?! (?:before|after|earlier|ago|delivery|pass|trial|ahead|only|free|notice|in advance))|some ?day|it could be (?:fun|nice)|would be (?:fun|lovely|cool) (?:to|if)|imagine if|just an idea|just thinking|kabhi)\b/iu;
 // Friendly words that only look like a doubt.
-const HARMLESS = /\b(?:no|without any|not a) (?:problem|worries|worry|issue|objection)s?\b|\bdon'?t (?:forget|worry)\b|\bwait (?:till|until) you (?:see|hear (?:it|this)|try)\b|\bcan'?t wait\b|\bactually,? i (?:love|like|really like)\b|\b(?:koi|mujhe) (?:bhi )?(?:dikkat|problem|baat|issue) nahi\w*|\bnahi nahi,?(?= .*(?:perfect|great|good|sahi|theek))|\blater (?:today|tonight|this (?:morning|afternoon|evening|week))\b|कोई (?:दिक्कत|बात|समस्या) नहीं/giu;
+const HARMLESS = /\b(?:no|without any|not a) (?:problem|worries|worry|issue|objection)s?\b|\bdon'?t (?:forget|worry)\b|\bwait (?:till|until) you (?:see|hear (?:it|this)|try)\b|\bcan'?t wait\b|\bactually,? i (?:love|like|really like)\b|\b(?:koi|mujhe) (?:bhi )?(?:dikkat|problem|baat|issue) nahi\w*|\bnahi nahi,?(?= .*(?:perfect|great|good|sahi|theek))|\b(?:see|talk to|speak to|catch|ttyl|meet) (?:you|u|ya|everyone|all|you all|you guys)? ?(?:later|soon|then|tomorrow|next (?:time|week)|on \w+day)\b|\b(?:ttyl|talk later|see ya)\b|\blater (?:today|tonight|this (?:morning|afternoon|evening|week))\b|कोई (?:दिक्कत|बात|समस्या) नहीं/giu;
 const SENDS = /\b(?:i'?ll|i (?:can|will)|we'?ll) (?:send|check|show|share|tell|look|test|try)\b/i;
 const JOKE = /\b(ha(?:ha)+|lol|just kidding|kidding|joking|a joke|seriously now|you'?re fired|mazaak)\b|😂|🤣/iu;
 const AGAINST = /^\s*(?:no|nah|nope|nahi)\b|\bI'?d (?:rather )?keep\b|\bdisagree\b|\bdon'?t agree\b|\bagainst (?:it|this|that)\b|^\s*नहीं/iu;
@@ -309,12 +309,20 @@ export function applySecondLook(result, tl, second) {
   return result;
 }
 
+// Every answer the person gave about a change, each beside its question. A first answer has
+// no question of its own when it was typed on another page.
+export const answersOf = (i) => [...(i.answer || i.said ? [{ question: i.asked ? i.asked.question : '', options: i.asked ? i.asked.options : [], answer: i.answer || i.said }] : []), ...(i.more || []).map((x) => ({ question: x.question, options: x.options, answer: x.text }))];
+
 // What the person decided on the review page.
 export function applyAnswers(items, answers = {}) {
   return items.map((item) => {
     const a = answers[item.id];
     if (!a) return item;
-    if (a.where) item = { ...item, whereAnswer: t(a.where, 600) };
+    if (a.where) item = { ...item, whereAnswer: t(a.where, 600), whereAsked: a.whereAsked };
+    if (a.n) item = { ...item, n: a.n };
+    // What was asked while building is answered beside the first answer, never in its place.
+    const more = (Array.isArray(a.more) ? a.more : []).filter((x) => x && x.text).map((x) => ({ question: t(x.question, 400), options: (x.options || []).slice(0, 5), text: t(x.text, 1500) }));
+    if (more.length) item = { ...item, more };
     if (a.anyway) item = { ...item, anyway: true };
     if (a.twice) item = { ...item, twice: true };
     if (a.again) item = { ...item, again: a.again };
@@ -327,20 +335,21 @@ export function applyAnswers(items, answers = {}) {
       const r = readReply(text, { options: item.options, suggest: item.suggest, none: item.none });
       const w = a.where ? readReply(a.where) : null;
       // "No" to a side question, such as "the tab title too?", is an answer and not a refusal.
-      if (!a.anyway && !a.twice && ((r.kind === 'no' && !(a.reply && !r.hard)) || (w && w.kind === 'no'))) return out;
+      if (!a.anyway && !a.twice && (r.kind === 'no' || (w && w.kind === 'no'))) return out;
       if (r.kind === 'option') text = r.text;
-      if (text && r.kind === 'unclear') return item;
+      if (text && (r.kind === 'unclear' || r.kind === 'open')) return item;
       const yes = r.kind === 'yes';
       // A bare yes doesn't say which of several.
       if (yes && item.sorted !== 'finalized' && item.status === 'conflict' && item.options.length > 1) { if (!item.suggest) return item; text = item.suggest; } else if (yes || text === item.change) text = '';
       // An older version that the person now chooses isn't old any more.
-      const earlier = item.earlier.filter((e) => !(text && e.value && plain(text).includes(plain(e.value))));
+      const told = plain([text, ...more.map((x) => x.text)].join(' '));
+      const earlier = item.earlier.filter((e) => !(told && e.value && told.includes(plain(e.value))));
       // An answer about an agreed change adds to it, and wins where the two differ. It never
       // replaces what the team agreed.
-      const named = /\d|[“”"#]/.test(text);
-      const values = text ? item.values.filter((v) => plain(text).includes(plain(v.value)) || !(named && /\d|#/.test(v.value))) : item.values;
+      const named = /\d|[“”"#]/.test(told);
+      const values = told ? item.values.filter((v) => told.includes(plain(v.value)) || !(named && /\d|#/.test(v.value))) : item.values;
       if (item.sorted === 'finalized' || item.status === 'finalized') return { ...item, status: 'finalized', answered: true, said, asked, answer: text || undefined, earlier, values };
-      return { ...item, status: 'finalized', answered: true, said, asked, rescued: item.status !== 'conflict', answer: text || undefined, earlier, change: text ? `${item.title}: ${text}` : item.change, values: text ? item.values.filter((v) => plain(text).includes(plain(v.value))) : item.values };
+      return { ...item, status: 'finalized', answered: true, said, asked, rescued: item.status !== 'conflict', answer: text || undefined, earlier, change: text ? `${item.title}: ${text}` : item.change, values: text ? item.values.filter((v) => told.includes(plain(v.value))) : item.values };
     }
     return item;
   });

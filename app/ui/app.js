@@ -177,7 +177,7 @@ function place(m, i) {
   const p = w.places[0];
   const on = p.shows_on.length ? p.shows_on : w.pages;
   const box = el('input', { type: 'text', value: i.whereAnswer, placeholder: 'Say where it belongs instead', 'aria-label': 'Where ' + i.title + ' belongs' });
-  box.addEventListener('change', go(async () => { await api('answer', { id: m.id, item: i.id, answer: { do: 'build', text: i.answer || i.change, where: box.value.trim() } }); await draw(); }));
+  box.addEventListener('change', go(async () => { await api('answer', { id: m.id, item: i.id, answer: { do: 'build', where: box.value.trim() } }); await draw(); }));
   return more('place' + i.id, `Where: ${p.file}${on.length ? `, on ${on.length > 3 ? on.length + ' pages' : on.join(', ')}` : ''}`, () => [el('div', { className: 'code' }, el('code', {}, text('span', 'soft', `Line ${p.line}`), el('br'), p.text)), soft([w.places.length > 1 ? `${many(w.places.length - 1, 'more line')} to change.` : '', w.how].filter(Boolean).join(' ')), w.elsewhere.length > 0 && soft(`The same words are also in ${w.elsewhere.map((e) => e.file).join(', ')}. Those stay as they are.`), el('div', { style: 'margin-top:10px' }, box)]);
 }
 
@@ -186,17 +186,17 @@ function openRow(m, i) {
   const a = m.answers[i.id];
   const isNo = (o) => o === i.none || (!i.side && plainNo(o));
   const isWhere = i.kind === 'where';
-  const give = (t) => (i.kind === 'twice' ? { do: 'build', text: i.answer || i.change, twice: true } : { do: 'build', reply: t });
-  const field = el('input', { type: 'text', value: isWhere ? i.whereAnswer : a && a.do === 'build' && !i.options.includes(a.text) ? a.text : '', placeholder: isWhere ? 'For example: the price on the menu page' : 'Say it in your own words', 'aria-label': 'Your answer for ' + i.title });
+  const give = (t) => (i.kind === 'twice' ? { do: 'build', twice: true } : { do: 'build', reply: t });
+  const field = el('input', { type: 'text', value: isWhere || !i.options.includes(i.given) ? i.given : '', placeholder: isWhere ? 'For example: the price on the menu page' : 'Say it in your own words', 'aria-label': 'Your answer for ' + i.title });
   field.addEventListener('change', go(async () => { if (field.value.trim()) { await api('answer', { id: m.id, item: i.id, answer: give(field.value.trim()) }); await draw(); } }));
-  const head = i.kind === 'broke' ? `This broke ${i.failed.join(' and ')}, so it isn’t on the branch.` : i.kind === 'held' ? i.why.join(' ') : i.question || i.change;
+  const head = i.question || i.change;
   const own = isWhere || !!field.value || opened.has('own' + i.id);
   const box = el('div', { className: own ? '' : 'hide', style: 'margin-top:10px' }, field);
   const options = [...i.options].sort((x, y) => (y === i.suggest) - (x === i.suggest));
-  return el('div', { className: 'row' }, text('b', 'name', i.title), el('p', { textContent: head }), before(i),
+  return el('div', { className: 'row' }, text('b', 'name', i.title), el('p', { textContent: head }), i.answer && i.kind !== 'question' && soft(`You decided: ${i.answer}`), before(i),
     (m.sorted.alone ? [] : i.holds.slice(0, 1)).map((x) => [soft(x.why), x.quote && quote(x)]),
     i.suggest && soft(`Suggested: ${i.suggest}.${i.suggestWhy ? ' ' + i.suggestWhy : ''}`),
-    el('div', { className: 'opts' }, options.map((o) => button(o, answer(m, i, isNo(o) ? { do: 'skip' } : give(o)), { 'aria-pressed': String(!!a && (isWhere ? a.where : a.text) === o) })), !options.length && !isWhere && i.change && (i.ask ? button('Allow it', answer(m, i, { do: 'build', text: i.answer, anyway: true })) : button(i.kind === 'question' ? 'Build it' : 'Try again', answer(m, i, { do: 'build', text: i.kind === 'question' ? '' : i.answer, again: i.kind === 'question' ? undefined : Date.now() }))), !options.some(isNo) && button('Leave it out', answer(m, i, { do: 'skip' })), i.kind !== 'twice' && !own && button('Something else', () => { opened.add('own' + i.id); box.classList.remove('hide'); field.focus(); })),
+    el('div', { className: 'opts' }, options.map((o) => button(o, answer(m, i, isNo(o) ? { do: 'skip' } : give(o)), { 'aria-pressed': String(!!a && i.given === o) })), !options.length && !isWhere && i.change && (i.ask ? button('Allow it', answer(m, i, { do: 'build', anyway: true })) : button(i.kind === 'question' ? 'Build it' : 'Try again', answer(m, i, i.kind === 'question' ? { do: 'build', text: '' } : { do: 'build', again: Date.now() }))), !options.some(isNo) && button('Leave it out', answer(m, i, { do: 'skip' })), i.kind !== 'twice' && !own && button('Something else', () => { opened.add('own' + i.id); box.classList.remove('hide'); field.focus(); })),
     box,
     i.will && soft(`${a && a.anyway && i.ask ? 'You allowed it. It’s built' : 'Your answer is used'} when you press the button below.`),
     i.kind === 'broke' && i.tail && more('tail' + i.id, 'What failed', () => el('div', { className: 'code' }, el('code', { textContent: i.tail.slice(-1500), style: 'white-space:pre-wrap' }))),
